@@ -1,0 +1,89 @@
+{
+ "actions": [],
+ "autoname": "field:subject",
+ "creation": "2026-12-14 06:00:00.000000",
+ "description": "The site's pseudonymous id of a person (privacy.py): a uuid4, never reused, the id the site's privacy functions are addressed by and the connector's LTI sub. Restricted: no launch, no result, the user disabled. Retired: the user is gone (deleted or erased); an erased subject keeps only this row (erased_profile).",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "subject",
+  "user",
+  "former_names",
+  "restricted",
+  "retired",
+  "erased_profile",
+  "restricted_at",
+  "retired_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "subject",
+   "fieldtype": "Data",
+   "label": "Subject",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "former_names",
+   "fieldtype": "Small Text",
+   "label": "Former Names",
+   "read_only": 1,
+   "description": "The user's former names (e-mails) while the user lives: a rename keeps the subject, and an erasure searches these too. Cleared when the subject is retired."
+  },
+  {
+   "fieldname": "restricted",
+   "fieldtype": "Check",
+   "label": "Restricted",
+   "read_only": 1
+  },
+  {
+   "fieldname": "retired",
+   "fieldtype": "Check",
+   "label": "Retired",
+   "read_only": 1
+  },
+  {
+   "fieldname": "erased_profile",
+   "fieldtype": "Int",
+   "label": "Erased Profile",
+   "read_only": 1,
+   "description": "The erase profile the subject was erased under (privacy.PROFILES); 0 when not erased."
+  },
+  {
+   "fieldname": "restricted_at",
+   "fieldtype": "Datetime",
+   "label": "Restricted At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "retired_at",
+   "fieldtype": "Datetime",
+   "label": "Retired At",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-14 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sopho LMS",
+ "name": "Sopho Subject",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

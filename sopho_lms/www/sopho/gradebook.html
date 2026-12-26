@@ -1,0 +1,189 @@
+{#- SPDX-FileCopyrightText: 2026 Egor Surov
+    SPDX-License-Identifier: AGPL-3.0-or-later -#}
+{% extends "sopho_lms/templates/sopho_page.html" %}
+{% import "sopho_lms/templates/sopho_macros.html" as ui %}
+
+{# Course, batch, exam and learner names are typed by people: escaped with |e, and kept out of the
+   base template's {{ title | striptags }}, which un-escapes entities. #}
+{% block title %}{{ heading | e }}{% endblock %}
+
+{% block crumbs %}
+{{ ui.crumb(_("Courses"), lms_courses_url) }}
+{% if course %}{{ ui.crumb(course_title or course, lms_course_url) }}{{ ui.crumb(_("Gradebook")) }}
+{% else %}{{ ui.crumb(_("Gradebooks")) }}{% endif %}
+{% endblock %}
+
+{% block page_content %}
+<div class="sopho-head">
+	<h1 class="sopho-title">{{ heading | e }}</h1>
+	{% if course %}<div class="sopho-actions">
+		<a class="sopho-btn" href="/sopho/course/{{ course | urlencode }}">{{ _("Sopho material of this course") }}</a>
+	</div>{% endif %}
+</div>
+{% if not course %}
+	{% if courses %}
+	<p class="sopho-lead">{{ _("Choose a course to see its learners' Sopho results.") }}</p>
+	<ul class="sopho-list" data-sopho="courses">
+		{% for row in courses %}
+		<li class="sopho-list-row">
+			<a class="sopho-list-main" href="/sopho/gradebook/{{ row.name | urlencode }}">{{ (row.title or row.name) | e }}</a>
+			<a class="sopho-list-side" href="/sopho/course/{{ row.name | urlencode }}">{{ _("Sopho material") }}</a>
+		</li>
+		{% endfor %}
+	</ul>
+	{% else %}
+	{{ ui.empty(_("You are not an author of any course."), _("A course's gradebook is shown to its authors (the instructors of the course in LMS) and to the site's moderators."), lms_courses_url, _("Back to the courses")) }}
+	{% endif %}
+{% else %}
+{% for item in rejudging or [] %}
+<p class="sopho-note sopho-note-amber" data-sopho="rejudging" data-placement="{{ item.name | e }}">
+	{% if item.rejudge_status == "Failed" %}{{ _("Re-judging the results of {0} after a lower pass mark stopped with an error; it is tried again within the hour.").format(item.title | e) }}
+	{% else %}{{ _("The results of {0} are being re-judged after a lower pass mark: its passes may still change.").format(item.title | e) }}{% endif %}
+</p>
+{% endfor %}
+<div class="sopho-toolbar">
+{# The filters are sent in a POST's body (with the session's CSRF token, set by the script below):
+   a name or an address searched for never ends up in a URL -- the browser's history, the web
+   server's and a proxy's logs, a Referer. #}
+<form method="post" action="/sopho/gradebook/{{ course | urlencode }}" data-sopho="filters" data-sopho-post class="sopho-filters" role="search" aria-label="{{ _('Filters') | e }}">
+	<input type="hidden" name="csrf_token" value="">
+	{% if batches %}
+	<div class="sopho-field">
+		<label for="sopho-batch">{{ _("Batch", context="Sopho") }}</label>
+		<select id="sopho-batch" name="batch" class="sopho-input">
+			<option value="">{{ _("all") }}</option>
+			{% for batch in batches %}<option value="{{ batch.name | e }}" {% if filters.batch == batch.name %}selected{% endif %}>{{ (batch.title or batch.name) | e }}</option>{% endfor %}
+		</select>
+	</div>
+	{% endif %}
+	<div class="sopho-field">
+		<label for="sopho-status">{{ _("Status") }}</label>
+		<select id="sopho-status" name="status" class="sopho-input">
+			<option value="">{{ _("all") }}</option>
+			{% for value, label in statuses %}<option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+		</select>
+	</div>
+	<div class="sopho-field sopho-field-grow">
+		<label for="sopho-search">{{ _("Name or address") }}</label>
+		<input id="sopho-search" type="search" name="search" class="sopho-input" value="{{ (filters.search or '') | e }}">
+	</div>
+	<div class="sopho-field sopho-field-button">
+		<button type="submit" class="sopho-btn sopho-btn-solid">{{ _("Show") }}</button>
+	</div>
+</form>
+{% if csv_too_large %}
+<p class="sopho-hint" data-sopho="csv-too-large">{{ _("The gradebook is too large for one CSV: choose a batch.") }}</p>
+{% else %}
+{# A POST with the session's CSRF token (frappe.csrf_token, written into the page by Frappe's page
+   renderer): the export writes its audit row. #}
+<form method="post" action="/api/method/sopho_lms.gradebook.export_csv" data-sopho="csv" data-sopho-post class="sopho-csv">
+	<input type="hidden" name="course" value="{{ course | e }}">
+	{% if filters.batch %}<input type="hidden" name="batch" value="{{ filters.batch | e }}">{% endif %}
+	{% if filters.status %}<input type="hidden" name="status" value="{{ filters.status | e }}">{% endif %}
+	{% if filters.search %}<input type="hidden" name="search" value="{{ filters.search | e }}">{% endif %}
+	<input type="hidden" name="csrf_token" value="">
+	<button type="submit" class="sopho-btn" aria-describedby="sopho-csv-hint">{{ _("Download CSV") }}</button>
+	<small id="sopho-csv-hint" class="sopho-hint">{{ _("Every learner of these filters but those whose data is restricted; the download is recorded.") }}</small>
+</form>
+{% endif %}
+</div>
+<script>
+(function () {
+	// Every form of the page is a POST with the session's CSRF token (frappe.csrf_token, which
+	// Frappe's page renderer writes into the page): one listener for the forms above and below.
+	document.addEventListener("submit", function (event) {
+		var form = event.target;
+		if (form && form.hasAttribute && form.hasAttribute("data-sopho-post")) {
+			form.elements.csrf_token.value = window.frappe && frappe.csrf_token || "";
+		}
+	});
+})();
+</script>
+{% if not columns %}
+{{ ui.empty(_("No Sopho exams to show yet."), _("A column appears for each current Sopho exam of the course's lessons that is switched on, and for an earlier exam with results the gradebook shows. Place an exam (\"Choose Sopho material\" at a lesson) or switch one on on the course's Sopho material page."), "/sopho/course/" ~ (course | urlencode), _("Sopho material of this course"), "no-exams") }}
+{% endif %}
+{% if rows %}
+{% if columns %}<p class="sopho-legend">{{ _("Each exam's cell: the current score, the best one, how many scores were received and the time of the last (UTC). \"Passed\" marks a pass; \"no score\" means the tool sent a result without a score, which is not 0.") }}</p>{% endif %}
+{# The table scrolls sideways inside its frame when it is wider than the page (the learner's
+   column stays in place); a keyboard reaches the frame to scroll it. #}
+<div class="sopho-table-frame" role="region" aria-label="{{ _('Gradebook') | e }}" tabindex="0">
+<table class="sopho-table sopho-gradebook" data-sopho="gradebook">
+	<thead>
+		<tr>
+			<th scope="col" class="sopho-sticky">{{ _("Learner", context="Sopho") }}</th>
+			{% for col in columns %}
+			<th scope="col" data-placement="{{ col.name | e }}" data-historic="{{ 1 if col.historic else 0 }}">
+				{% if col.historic %}<span class="sopho-col-title">{{ col.title | e }}</span>
+				<small class="sopho-col-note">{{ _("earlier") }}: {{ reason_label(col.reason) }}</small>
+				{% else %}<a class="sopho-col-title" href="/sopho/p/{{ col.name | urlencode }}">{{ col.title | e }}</a>
+				<small class="sopho-col-note">{% if col.rule == "Passed" %}{{ _("pass at {0}%", context="Sopho").format(col.pass_percent) }}{% else %}{{ _("counts when attempted") }}{% endif %}{% if not col.required %}, {{ _("not required") }}{% endif %}</small>{% endif %}
+			</th>
+			{% endfor %}
+			<th scope="col" class="sopho-num">{{ _("LMS progress, %", context="Sopho") }}</th>
+			<th scope="col">{{ _("Certificate") }}</th>
+		</tr>
+	</thead>
+	<tbody>
+		{% for row in rows %}
+		{% if row.restricted %}
+		{# A restricted learner: their name and the mark, nothing else (not even their address). #}
+		<tr data-restricted="1" class="sopho-row-muted">
+			<th scope="row" class="sopho-sticky">
+				<span class="sopho-learner">{{ (row.full_name or "") | e }}</span>
+				{{ ui.pill(_("data restricted"), "gray") }}
+			</th>
+			<td colspan="{{ columns | length + 2 }}" class="sopho-muted">{{ _("The learner's data is restricted at the company's request: nothing is shown.") }}</td>
+		</tr>
+		{% else %}
+		<tr data-member="{{ row.member | e }}" data-restricted="0">
+			<th scope="row" class="sopho-sticky">
+				<span class="sopho-learner">{{ (row.full_name or row.email) | e }}</span>
+				<small class="sopho-email">{{ row.email | e }}</small>
+				{% if not row.enrolled %}<span class="sopho-pill sopho-pill-gray" data-sopho="unenrolled">{{ _("not enrolled", context="Sopho") }}</span>{% endif %}
+				{% if not row.enabled %}<span class="sopho-pill sopho-pill-gray" data-sopho="disabled">{{ _("disabled", context="Sopho") }}</span>{% endif %}
+			</th>
+			{% for item in row.cells %}
+			<td data-passed="{{ 1 if item.passed else 0 }}" data-state="{{ item.state }}" class="sopho-cell">
+				{% if item.passed %}<span class="sopho-pill sopho-pill-green sopho-pass"><span aria-hidden="true">✓</span> {{ _("Passed", context="Sopho") }}</span>{% endif %}
+				{% if item.count %}
+				<span class="sopho-score">{% if item.current is not none %}{{ item.current }}%{% if item.state != "scored" %} <small>({{ state_label(item.state) }})</small>{% endif %}{% else %}<span class="sopho-noscore">{{ state_label(item.state) }}</span>{% endif %}</span>
+				<small class="sopho-cell-details">{{ _("best") }}: {{ item.best if item.best is not none else "-" }}{% if item.best is not none %}%{% endif %};
+				{{ _("scores received") }}: {{ item.count }}<br>{{ item.at }} UTC</small>
+				{% else %}<span class="sopho-dash" aria-hidden="true">—</span> <small class="sopho-muted">{{ state_label(item.state) }}</small>{% endif %}
+			</td>
+			{% endfor %}
+			<td class="sopho-num">{{ row.progress if row.progress is not none else "-" }}</td>
+			<td>{{ _("yes", context="Sopho") if row.certificate else _("no", context="Sopho") }}</td>
+		</tr>
+		{% endif %}
+		{% endfor %}
+	</tbody>
+</table>
+</div>
+{% if pages %}<nav class="sopho-pager" aria-label="{{ _('Pages') | e }}">{% for target, label in pages %}
+<form method="post" action="/sopho/gradebook/{{ course | urlencode }}" data-sopho="page" data-sopho-post>
+	<input type="hidden" name="csrf_token" value="">
+	{% if filters.batch %}<input type="hidden" name="batch" value="{{ filters.batch | e }}">{% endif %}
+	{% if filters.status %}<input type="hidden" name="status" value="{{ filters.status | e }}">{% endif %}
+	{% if filters.search %}<input type="hidden" name="search" value="{{ filters.search | e }}">{% endif %}
+	<input type="hidden" name="page" value="{{ target }}">
+	<button type="submit" class="sopho-btn">{{ label }}</button>
+</form>
+{% endfor %}<span class="sopho-hint">{{ _("Page {0}", context="Sopho").format(page) }}</span></nav>{% endif %}
+{% else %}
+{% if page > 1 %}<form method="post" action="/sopho/gradebook/{{ course | urlencode }}" data-sopho="empty" data-sopho-post class="sopho-empty">
+	<input type="hidden" name="csrf_token" value="">
+	{% if filters.batch %}<input type="hidden" name="batch" value="{{ filters.batch | e }}">{% endif %}
+	{% if filters.status %}<input type="hidden" name="status" value="{{ filters.status | e }}">{% endif %}
+	{% if filters.search %}<input type="hidden" name="search" value="{{ filters.search | e }}">{% endif %}
+	<p class="sopho-empty-title">{{ _("This page is past the last one:") }}</p>
+	<p><button type="submit" class="sopho-btn">{{ _("back to the first") }}</button></p>
+</form>
+{% elif filters.batch or filters.status or filters.search %}
+{{ ui.empty(_("No learners for these filters."), _("Choose \"all\" in the filters, or search for another name, to see more learners."), None, None, "empty") }}
+{% else %}
+{{ ui.empty(_("No learners in this course yet."), _("Nobody is enrolled in this course yet. Learners appear here once they enrol in the course in LMS, or once a Sopho exam of the course sends a result for them."), lms_course_url, _("Open the course in LMS"), "empty") }}
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

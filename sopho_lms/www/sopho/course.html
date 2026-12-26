@@ -1,0 +1,187 @@
+{#- SPDX-FileCopyrightText: 2026 Egor Surov
+    SPDX-License-Identifier: AGPL-3.0-or-later -#}
+{% extends "sopho_lms/templates/sopho_page.html" %}
+{% import "sopho_lms/templates/sopho_macros.html" as ui %}
+
+{# Course, chapter, lesson and exam names are typed by people: escaped with |e, and kept out of
+   the base template's {{ title | striptags }}, which un-escapes entities. #}
+{% block title %}{{ heading | e }}{% endblock %}
+
+{% block crumbs %}
+{{ ui.crumb(_("Courses"), lms_courses_url) }}
+{% if course %}{{ ui.crumb(course_title or course, lms_course_url) }}{{ ui.crumb(_("Sopho material")) }}
+{% else %}{{ ui.crumb(_("Sopho material")) }}{% endif %}
+{% endblock %}
+
+{% block page_content %}
+<div class="sopho-head">
+	<h1 class="sopho-title">{{ heading | e }}</h1>
+	{% if course %}<div class="sopho-actions">
+		<a class="sopho-btn" href="/sopho/gradebook/{{ course | urlencode }}">{{ _("Gradebook of this course") }}</a>
+	</div>{% endif %}
+</div>
+{% if not course %}
+	{% if courses %}
+	<p class="sopho-lead">{{ _("Choose a course to place Sopho exams in its lessons.") }}</p>
+	<ul class="sopho-list" data-sopho="courses">
+		{% for row in courses %}
+		<li class="sopho-list-row">
+			<a class="sopho-list-main" href="/sopho/course/{{ row.name | urlencode }}">{{ (row.title or row.name) | e }}</a>
+			<a class="sopho-list-side" href="/sopho/gradebook/{{ row.name | urlencode }}">{{ _("Gradebook") }}</a>
+		</li>
+		{% endfor %}
+	</ul>
+	{% else %}
+	{{ ui.empty(_("You are not an author of any course."), _("A course's Sopho material is shown to its authors (the instructors of the course in LMS) and to the site's moderators."), lms_courses_url, _("Back to the courses")) }}
+	{% endif %}
+{% else %}
+{% if not chapters %}
+{{ ui.empty(_("This course has no chapters yet."), _("Add chapters and lessons in LMS's course editor; then a Sopho exam can be placed in a lesson here."), lms_course_url, _("Open the course in LMS"), "no-chapters") }}
+{% endif %}
+{% for chapter in chapters %}
+<section class="sopho-chapter" aria-labelledby="chapter-{{ loop.index }}">
+<h2 id="chapter-{{ loop.index }}"><span class="sopho-number">{{ chapter.number }}.</span> {{ chapter.title | e }}</h2>
+{% if chapter.scorm %}<p class="sopho-note">{{ _("A SCORM chapter: Sopho material cannot be placed here.") }}</p>{% endif %}
+{% for lesson in chapter.lessons %}
+<div id="lesson-{{ lesson.name | e }}" class="sopho-card" data-sopho="lesson" data-lesson="{{ lesson.name | e }}">
+	<div class="sopho-card-head">
+		<h3><span class="sopho-number">{{ lesson.number }}.</span> {% if lesson.url %}<a href="{{ lesson.url | e }}">{{ lesson.title | e }}</a>{% else %}{{ lesson.title | e }}{% endif %}</h3>
+	</div>
+	{% if lesson.placements %}
+	<ul class="sopho-items">
+		{% for place in lesson.placements %}
+		<li id="placement-{{ place.name | e }}" class="sopho-item" data-sopho="placement" data-placement="{{ place.name | e }}">
+			<div class="sopho-item-head">
+			<a class="sopho-item-title" href="/sopho/p/{{ place.name | urlencode }}" target="_blank" rel="noopener">{{ place.title | e }}</a>
+			{% if place.moved and place.scored %}{{ ui.pill(_("kept in another course with its results"), "gray") }}
+			{% elif place.moved %}{{ ui.pill(_("belongs to another course"), "gray") }}
+			{% elif place.state == "Pending" %}{{ ui.pill(_("reissue awaiting the tool's confirmation: it takes over once it is opened once"), "amber") }}
+			{% elif place.state == "Unconfirmed" %}{{ ui.pill(_("reissue not confirmed: another reissue of this exam was"), "gray") }}
+			{% elif place.state == "Cancelled" %}{{ ui.pill(_("reissue cancelled"), "gray") }}
+			{% elif place.replaced %}{{ ui.pill(_("earlier issue, replaced by {0}").format(place.successor), "gray") }}
+			{% elif place.lost %}<span class="sopho-pill sopho-pill-red sopho-pill-long">{{ place.lost_text | e }}</span>
+			{% elif not place.active %}{{ ui.pill(_("switched off"), "gray") }}
+			{% elif not place.required %}{{ ui.pill(_("not required"), "blue") }}
+			{% elif place.rule == "Passed" %}{{ ui.pill(_("pass mark {0}%").format(place.pass_percent), "green") }}
+			{% else %}{{ ui.pill(_("counts when attempted"), "green") }}{% endif %}
+			</div>
+			<p class="sopho-item-meta"><small>{{ _("Link for the lesson:") }} <code>/sopho/p/{{ place.name | urlencode }}</code></small></p>
+			{% if place.manage and (place.holder or place.replaced) %}
+			{# Sent by the script below as a POST with the session's CSRF token
+			   (placements.update_placement): the save decides as any save of the placement. An
+			   earlier issue (replaced) keeps its rule: only whether it is switched on (a retake). #}
+			<form class="sopho-manage" data-sopho="manage" data-placement="{{ place.name | e }}" data-modified="{{ place.modified | e }}">
+				<label class="sopho-check"><input type="checkbox" name="active" {% if place.active %}checked{% endif %}> {{ _("Switched on") }}</label>
+				{% if place.holder %}
+				<label class="sopho-check"><input type="checkbox" name="required" {% if place.required %}checked{% endif %}> {{ _("Required") }}</label>
+				<div class="sopho-field">
+					<label for="rule-{{ place.name | e }}">{{ _("Counts when") }}</label>
+					<select id="rule-{{ place.name | e }}" name="completion_rule" class="sopho-input">
+						<option value="Passed" {% if place.rule == "Passed" %}selected{% endif %}>{{ _("passed", context="Sopho") }}</option>
+						<option value="Attempted" {% if place.rule == "Attempted" %}selected{% endif %}>{{ _("attempted", context="Sopho") }}</option>
+					</select>
+				</div>
+				<div class="sopho-field">
+					<label for="pass-{{ place.name | e }}">{{ _("Pass mark, %") }}</label>
+					<input id="pass-{{ place.name | e }}" type="number" name="pass_percent" min="0" max="100" step="any" value="{{ place.pass_percent }}" class="sopho-input">
+				</div>
+				{% endif %}
+				<button type="submit" class="sopho-btn sopho-btn-solid">{{ _("Save") }}</button>
+				<small data-sopho="manage-error" class="sopho-error" role="alert"></small>
+			</form>
+			{% endif %}
+			{# The reissue's buttons (reissue.py): the URLs come from the connector. #}
+			{% if place.reissue_url or place.open_url or (place.manage and place.state == "Pending") %}<div class="sopho-buttons">
+			{% if place.reissue_url %}<a class="sopho-btn sopho-btn-small" data-sopho="reissue" href="{{ place.reissue_url | e }}">{% if place.lost %}{{ _("Place anew as the next issue") }}{% else %}{{ _("Reissue") }}{% endif %}</a>{% endif %}
+			{% if place.open_url %}<a class="sopho-btn sopho-btn-small" data-sopho="open-once" href="{{ place.open_url | e }}" target="_blank" rel="noopener">{{ _("Open once") }}</a>{% endif %}
+			{% if place.manage and place.state == "Pending" %}<form data-sopho="cancel" data-placement="{{ place.name | e }}">
+				<button type="submit" class="sopho-btn sopho-btn-small">{{ _("Cancel the reissue") }}</button>
+				<small data-sopho="manage-error" class="sopho-error" role="alert"></small></form>{% endif %}
+			</div>{% endif %}
+		</li>
+		{% endfor %}
+	</ul>
+	{% elif not chapter.scorm %}
+	<p class="sopho-hint">{{ _("No Sopho exam in this lesson.") }}</p>
+	{% endif %}
+	{# The URL comes from the connector (connector.choose_material_url): the same window -- the
+	   connector sends the author back to this page after the choice. #}
+	{% if lesson.choose_url %}<p class="sopho-buttons"><a class="sopho-btn" data-sopho="choose" href="{{ lesson.choose_url | e }}">{{ _("Choose Sopho material") }}</a></p>
+	{% elif lesson.reason == "instructor" %}<p class="sopho-buttons"><button class="sopho-btn" disabled data-sopho="choose" aria-describedby="choose-note-{{ lesson.name | e }}">{{ _("Choose Sopho material") }}</button>
+		<small id="choose-note-{{ lesson.name | e }}">{{ _("(not available on this site yet)") }}</small></p>{% endif %}
+</div>
+{% endfor %}
+</section>
+{% endfor %}
+<script>
+(function () {
+	var FAILED = {{ _("The change was not saved.") | tojson }};
+	// The placement controls: a POST with the session's CSRF token (frappe.csrf_token, which
+	// Frappe's page renderer sets at the end of the body: TemplatePage.add_csrf_token); on success
+	// the page is read again at the placement.
+	function messageOf(body) {
+		var text = "";
+		try {
+			if (body && body._server_messages) {
+				text = JSON.parse(JSON.parse(body._server_messages)[0]).message;
+			} else if (body && body.exception) {
+				text = body.exception;
+			}
+		} catch (e) {}
+		// Server messages may hold markup: shown as text only.
+		return new DOMParser().parseFromString(String(text || ""), "text/html").body.textContent || FAILED;
+	}
+	document.querySelectorAll('form[data-sopho="manage"], form[data-sopho="cancel"]').forEach(function (form) {
+		form.addEventListener("submit", function (event) {
+			event.preventDefault();
+			var error = form.querySelector('[data-sopho="manage-error"]');
+			var button = form.querySelector('button[type="submit"]');
+			if (button.disabled) {
+				return;
+			}
+			// One request at a time: a second click would send the same `modified` and be refused.
+			button.disabled = true;
+			error.textContent = "";
+			var data = new URLSearchParams();
+			var method = "sopho_lms.placements.cancel_reissue";
+			data.append("placement", form.dataset.placement);
+			if (form.dataset.sopho === "manage") {
+				method = "sopho_lms.placements.update_placement";
+				data.append("modified", form.dataset.modified);
+				// An earlier issue's form has only "Switched on": what it leaves out is not changed.
+				data.append("active", form.elements.active.checked ? "1" : "0");
+				if (form.elements.required) {
+					data.append("required", form.elements.required.checked ? "1" : "0");
+					data.append("completion_rule", form.elements.completion_rule.value);
+					data.append("pass_percent", form.elements.pass_percent.value);
+				}
+			}
+			fetch("/api/method/" + method, {
+				method: "POST",
+				credentials: "same-origin",
+				headers: {
+					"Accept": "application/json",
+					"Content-Type": "application/x-www-form-urlencoded",
+					"X-Frappe-CSRF-Token": window.frappe && frappe.csrf_token || ""
+				},
+				body: data.toString()
+			}).then(function (response) {
+				return response.json().catch(function () { return {}; }).then(function (body) {
+					if (response.ok) {
+						window.location.hash = "placement-" + form.dataset.placement;
+						window.location.reload();
+					} else {
+						button.disabled = false;
+						error.textContent = messageOf(body);
+					}
+				});
+			}).catch(function () {
+				button.disabled = false;
+				error.textContent = FAILED;
+			});
+		});
+	});
+})();
+</script>
+{% endif %}
+{% endblock %}

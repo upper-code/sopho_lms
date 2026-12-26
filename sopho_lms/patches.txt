@@ -1,0 +1,11 @@
+[pre_model_sync]
+
+[post_model_sync]
+sopho_lms.patches.v1.score_state
+sopho_lms.patches.v1.reconcile_result_courses
+sopho_lms.patches.v1.neutral_source
+sopho_lms.patches.v1.subjects_for_existing_users
+sopho_lms.patches.v1.archive_without_coupon_code
+sopho_lms.patches.v1.stale_course_names
+sopho_lms.patches.v1.course_keys
+sopho_lms.patches.v1.source_sidebar_link

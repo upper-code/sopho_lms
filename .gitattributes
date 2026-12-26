@@ -1,0 +1,2 @@
+# `git archive` (and a downloaded source archive) writes the commit into this file: source_page.py.
+sopho_lms/revision.txt export-subst

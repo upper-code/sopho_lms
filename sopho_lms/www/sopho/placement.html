@@ -1,0 +1,58 @@
+{#- SPDX-FileCopyrightText: 2026 Egor Surov
+    SPDX-License-Identifier: AGPL-3.0-or-later -#}
+{% extends "sopho_lms/templates/sopho_page.html" %}
+{% import "sopho_lms/templates/sopho_macros.html" as ui %}
+
+{# Every name here is typed by a teacher or a learner: escaped with |e, never through the base
+   template's {{ title | striptags }}, which un-escapes entities. #}
+{% block title %}{{ heading | e }}{% endblock %}
+
+{% block crumbs %}
+{{ ui.crumb(_("Courses"), lms_courses_url) }}{% if header_course_title %}{{ ui.crumb(header_course_title, lms_course_url) }}{% endif %}{{ ui.crumb(heading) }}
+{% endblock %}
+
+{% block page_content %}
+<div class="sopho-head">
+	<div>
+		<h1 class="sopho-title">{{ heading | e }}</h1>
+		<p class="sopho-subtitle">{{ course_title | e }} / {{ lesson_title | e }}</p>
+	</div>
+</div>
+{% if issue %}<div class="sopho-note sopho-note-amber" data-sopho="issue" data-issue="{{ issue | e }}">
+	{% if issue == "replaced" %}<p><b>{{ _("This exam was reissued.") }}</b></p>
+	{% elif issue == "lost" %}<p><b>{{ _("This exam cannot be opened now: the course's author is placing it anew.") }}</b></p>
+	{% elif issue == "pending" %}<p><b>{{ _("This reissue of the exam is not open yet.") }}</b></p>
+	{% else %}<p><b>{{ _("This issue of the exam is not in use.") }}</b></p>{% endif %}
+	{% if holder %}<p><a class="sopho-btn sopho-btn-solid" data-sopho="holder" href="/sopho/p/{{ holder.name | urlencode }}">{{ _("Go to the current exam: {0}").format(holder.title) | e }}</a></p>{% endif %}
+</div>{% endif %}
+<section class="sopho-card" data-sopho="status" data-passed="{{ 1 if result.passed else 0 }}" data-lesson-complete="{{ 1 if lesson_complete else 0 }}" aria-labelledby="sopho-status-title">
+	{% if result.passed %}
+	<p id="sopho-status-title" class="sopho-card-head"><span class="sopho-pill sopho-pill-green"><span aria-hidden="true">✓</span> {{ _("Exam passed") }}</span></p>
+	<p>{% if lesson_complete %}{{ _("The lesson is completed.") }}
+		{% else %}{{ _("The lesson is not completed yet: it may have other requirements (another exam, a quiz, a video).") }}{% endif %}</p>
+	{% elif result.attempts %}
+	<p id="sopho-status-title" class="sopho-card-head">{{ ui.pill(_("Not passed yet"), "amber") }}</p>
+	{% if place.completion_rule == "Passed" %}<p>{{ _("Pass mark: {0}%.").format(pass_percent) }}</p>{% endif %}
+	{% else %}
+	<p id="sopho-status-title" class="sopho-card-head">{{ ui.pill(_("Not attempted", context="Sopho"), "gray") }}</p>
+	{% if place.completion_rule == "Passed" %}<p>{{ _("Pass mark: {0}%.").format(pass_percent) }}</p>{% endif %}
+	{% endif %}
+	{% if result.attempts %}
+	<p data-score-state="{{ current_state }}">
+		{% if current_state == "none" %}{{ _("Current result: no score.") }}
+		{% elif current_state == "unknown" %}{{ _("Current score: 0% or no score.") }}
+		{% elif current is not none %}{{ _("Current score: {0}%.").format(current) }}{% endif %}
+		{% if best is not none %}{{ _("Best: {0}%.").format(best) }}{% endif %}
+		{{ _("Results received: {0}.").format(result.attempts) }}</p>
+	{% endif %}
+	{# The launch URL comes from the connector (connector.launch_url): a new window, as the tool
+	   needs a top-level browsing context. #}
+	{% if not launch_closed %}
+	<div class="sopho-buttons">{% if launch_url %}<a class="{{ 'sopho-btn' if issue == 'replaced' else 'sopho-btn sopho-btn-solid' }}" data-sopho="launch" href="{{ launch_url | e }}" target="_blank" rel="noopener">{% if issue == "replaced" %}{{ _("Continue the attempt started before the reissue") }}{% else %}{{ _("Open in Sopho") }}{% endif %}</a>
+		{% else %}<button class="sopho-btn sopho-btn-solid" disabled data-sopho="launch" aria-describedby="sopho-launch-note">{{ _("Open in Sopho") }}</button>
+		<small id="sopho-launch-note">{{ _("(not available on this site yet)") }}</small>{% endif %}</div>
+	{% endif %}
+</section>
+<p class="sopho-buttons"><a class="sopho-btn" href="/sopho/results">{{ _("All my Sopho results") }}</a>
+	{% if authoring_course %}<a class="sopho-btn" href="/sopho/course/{{ authoring_course | urlencode }}" data-sopho="authoring">{{ _("Sopho material of the course") }}</a>{% endif %}</p>
+{% endblock %}

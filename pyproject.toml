@@ -1,0 +1,42 @@
+[project]
+name = "sopho_lms"
+authors = [{ name = "Egor Surov" }]
+description = "Sopho LMS: results of external tools gate lesson and certificate completion"
+requires-python = ">=3.10"
+license = "AGPL-3.0-or-later"
+# The additional permission under section 7 stands in the first document, the interface it speaks of in the second.
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md", "docs/integrating-tools.md", "docs/connector-interface.md"]
+readme = "README.md"
+keywords = ["frappe", "lms", "learning", "exams", "certificates", "privacy"]
+dynamic = ["version"]
+dependencies = [
+    # frappe and lms are installed and managed by bench.
+]
+
+[project.urls]
+Homepage = "https://github.com/upper-code/sopho_lms"
+Source = "https://github.com/upper-code/sopho_lms"
+Issues = "https://github.com/upper-code/sopho_lms/issues"
+Changelog = "https://github.com/upper-code/sopho_lms/blob/main/CHANGELOG.md"
+
+[build-system]
+# 3.11: a licence expression and licence files (PEP 639).
+requires = ["flit_core >=3.11,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.flit.sdist]
+include = ["docs/", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md"]
+
+[tool.ruff]
+line-length = 120
+indent-width = 4
+
+[tool.ruff.lint]
+select = ["E9", "F", "B"]
+
+[tool.ruff.format]
+indent-style = "tab"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=16.0.0,<17.0.0"
+lms = ">=16.0.0,<17.0.0"

@@ -1,0 +1,39 @@
+{#- SPDX-FileCopyrightText: 2026 Egor Surov
+    SPDX-License-Identifier: AGPL-3.0-or-later -#}
+{% extends "sopho_lms/templates/sopho_page.html" %}
+{% import "sopho_lms/templates/sopho_macros.html" as ui %}
+
+{% block title %}{{ title | e }}{% endblock %}
+
+{% macro licence(item) %}<a href="{{ item.licence_url | e }}" rel="noopener noreferrer">{{ item.licence | e }}</a>{% endmacro %}
+
+{% block crumbs %}
+{{ ui.crumb(_("Courses"), lms_courses_url) }}{{ ui.crumb(title) }}
+{% endblock %}
+
+{% block page_content %}
+<div class="sopho-prose" data-sopho="source">
+<div class="sopho-head"><h1 class="sopho-title">{{ title | e }}</h1></div>
+<div class="sopho-card">
+<p><strong>{{ app.name | e }}</strong> {{ app.version | e }}</p>
+{% if app.revision %}<p>{{ _("Revision:") }} <code data-sopho="revision">{{ app.revision | e }}</code></p>{% endif %}
+<p>{{ _("Licence: GNU Affero General Public License, version 3 or later") }} ({{ licence(app) }})</p>
+{% if app.source %}
+<p class="sopho-buttons"><a class="sopho-btn sopho-btn-solid" data-sopho="source-link" href="{{ app.source | e }}" rel="noopener noreferrer">{{ _("Source code of this version") if app.exact else _("The project's repository") }}</a></p>
+{% if not app.exact %}<p data-sopho="revision-unknown">{{ _("The project's repository may not hold the exact source of this installation.") }}</p>{% endif %}
+<p>{{ _("The source holds the whole app: these pages, the operations for the site's operator and the command that runs them.") }}</p>
+{% if app.repository %}<p>{{ _("The project's repository:") }} <a data-sopho="repository" href="{{ app.repository | e }}" rel="noopener noreferrer">{{ app.repository | e }}</a></p>{% endif %}
+{% else %}
+<p data-sopho="no-source">{{ _("The address of this version's source is not set correctly on this site. Ask the site's operator for it.") }}</p>
+{% endif %}
+</div>
+<p>{{ _("Parts adapted from other projects are named in this file of the source:") }} {% if app.notices_url %}<a data-sopho="notices" href="{{ app.notices_url | e }}" rel="noopener noreferrer">{{ app.notices | e }}</a>{% else %}{{ app.notices | e }}{% endif %}</p>
+<p>{{ _("It is an independent app for these open-source projects and is not affiliated with their authors:") }}</p>
+<ul>
+{% for item in upstream %}
+<li><a href="{{ item.url | e }}" rel="noopener noreferrer">{{ item.name | e }}</a>{% if item.version %} {{ item.version | e }}{% endif %} &middot; {{ item.holder | e }} &middot; {{ licence(item) }}</li>
+{% endfor %}
+</ul>
+<p>{{ _("This software comes without any warranty, to the extent permitted by law.") }}</p>
+</div>
+{% endblock %}

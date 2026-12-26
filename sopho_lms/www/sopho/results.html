@@ -1,0 +1,63 @@
+{#- SPDX-FileCopyrightText: 2026 Egor Surov
+    SPDX-License-Identifier: AGPL-3.0-or-later -#}
+{% extends "sopho_lms/templates/sopho_page.html" %}
+{% import "sopho_lms/templates/sopho_macros.html" as ui %}
+
+{# Course and exam names are typed by people: escaped with |e, and kept out of the
+   base template's {{ title | striptags }}, which un-escapes entities. #}
+{% block title %}{{ heading | e }}{% endblock %}
+
+{% block crumbs %}
+{{ ui.crumb(_("Courses"), lms_courses_url) }}{{ ui.crumb(heading) }}
+{% endblock %}
+
+{% block page_content %}
+<div class="sopho-head">
+	<h1 class="sopho-title">{{ heading | e }}</h1>
+	{% if authors_courses %}<div class="sopho-actions">
+		<a class="sopho-btn" href="/sopho/gradebook">{{ _("Gradebooks of my courses") }}</a>
+		<a class="sopho-btn" href="/sopho/course">{{ _("Sopho material of my courses") }}</a>
+	</div>{% endif %}
+</div>
+{% if rows %}
+<div class="sopho-table-frame" role="region" aria-label="{{ heading | e }}" tabindex="0">
+<table class="sopho-table sopho-stack" data-sopho="results">
+	<thead>
+		<tr>
+			<th scope="col">{{ _("Course") }}</th>
+			<th scope="col">{{ _("Sopho exam") }}</th>
+			<th scope="col" class="sopho-num">{{ _("Current, %") }}</th>
+			<th scope="col" class="sopho-num">{{ _("Best, %") }}</th>
+			<th scope="col" class="sopho-num">{{ _("Scores") }}</th>
+			<th scope="col">{{ _("Status") }}</th>
+			<th scope="col">{{ _("Updated (UTC)") }}</th>
+		</tr>
+	</thead>
+	<tbody>
+		{% for row in rows %}
+		<tr data-placement="{{ row.placement | e }}" data-member="{{ row.member | e }}">
+			<td data-label="{{ _('Course') | e }}">{{ (row.course_title or "") | e }}</td>
+			<td data-label="{{ _('Sopho exam') | e }}"><a href="/sopho/p/{{ row.placement | urlencode }}">{{ row.title | e }}</a></td>
+			<td class="sopho-num" data-label="{{ _('Current, %') | e }}" data-score-state="{{ row.current_state }}">{% if row.current_state == "none" %}<span class="sopho-noscore">{{ _("no score", context="Sopho") }}</span>{% elif row.current_state == "unknown" %}<span class="sopho-noscore">{{ _("0 or no score", context="Sopho") }}</span>{% elif row.current is not none %}{{ row.current }}{% else %}-{% endif %}</td>
+			<td class="sopho-num" data-label="{{ _('Best, %') | e }}">{{ row.best if row.best is not none else "-" }}</td>
+			<td class="sopho-num" data-label="{{ _('Scores') | e }}">{{ row.count }}</td>
+			<td data-label="{{ _('Status') | e }}" data-passed="{{ 1 if row.passed else 0 }}">
+				{% if row.passed %}<span class="sopho-pill sopho-pill-green"><span aria-hidden="true">✓</span> {{ _("Passed", context="Sopho") }}</span>{% elif row.count %}{{ ui.pill(_("Not passed yet"), "amber") }}{% else %}{{ ui.pill(_("Not attempted", context="Sopho"), "gray") }}{% endif %}
+				{% if row.rule == "Passed" %}<small class="sopho-cell-details">({{ _("pass at {0}%", context="Sopho").format(row.pass_percent) }})</small>{% endif %}
+			</td>
+			<td data-label="{{ _('Updated (UTC)') | e }}">{{ row.when or "" }}</td>
+		</tr>
+		{% endfor %}
+	</tbody>
+</table>
+</div>
+{% if page > 1 or has_next %}<nav class="sopho-pager" aria-label="{{ _('Pages') | e }}">
+	{% if page > 1 %}<a class="sopho-btn" href="?page={{ page - 1 }}">{{ _("Previous") }}</a>{% endif %}
+	{% if has_next %}<a class="sopho-btn" href="?page={{ page + 1 }}">{{ _("Next") }}</a>{% endif %}
+	<span class="sopho-hint">{{ _("Page {0}", context="Sopho").format(page) }}</span>
+</nav>{% endif %}
+{% else %}
+{% if page > 1 %}<div class="sopho-empty" data-sopho="empty"><p class="sopho-empty-title"><a href="?">{{ _("This page is past the last one: back to the first.") }}</a></p></div>
+{% else %}{{ ui.empty(_("No Sopho results yet."), _("A Sopho exam's result appears here once you have taken the exam from its lesson in a course."), lms_courses_url, _("Go to the courses"), "empty") }}{% endif %}
+{% endif %}
+{% endblock %}

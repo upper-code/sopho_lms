@@ -1,0 +1,29 @@
+{#- SPDX-FileCopyrightText: 2026 Egor Surov
+    SPDX-License-Identifier: AGPL-3.0-or-later -#}
+{% extends "templates/web.html" %}
+
+{#- The frame of the app's pages under /sopho/ (page_style.py): a header with the way back into
+    LMS (`crumbs`: links, the last one the page itself) in place of the site's navbar, breadcrumbs
+    and footer, then the page and a link to the app's source (source_page.py). Styled by public/css/sopho_pages.css (body class sopho-page, put on
+    by page_style.add_page_style); no inline style. The pieces the pages share are the macros of
+    sopho_macros.html. -#}
+
+{% block navbar %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+
+{% block page_container %}
+<div class="sopho">
+	<header class="sopho-topbar">
+		<nav class="sopho-crumbs" aria-label="{{ _('Breadcrumbs') | e }}">
+			<ol>{% block crumbs %}{% endblock %}</ol>
+		</nav>
+		{#- Frappe's own warning of its navbar, which these pages leave out: a save would fail. -#}
+		{% if read_only_mode %}<span class="sopho-pill sopho-pill-amber" title="{{ _('This site is in read only mode, full functionality will be restored soon.') | e }}">{{ _("Read Only Mode") | e }}</span>{% endif %}
+	</header>
+	<main class="sopho-main" id="sopho-main">
+		{%- block page_content -%}{%- endblock -%}
+	</main>
+	<footer class="sopho-foot"><a href="/sopho/source">{{ _("About and source code") | e }}</a></footer>
+</div>
+{% endblock %}

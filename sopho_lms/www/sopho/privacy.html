@@ -1,0 +1,109 @@
+{#- SPDX-FileCopyrightText: 2026 Egor Surov
+    SPDX-License-Identifier: AGPL-3.0-or-later -#}
+{% extends "sopho_lms/templates/sopho_page.html" %}
+{% import "sopho_lms/templates/sopho_macros.html" as ui %}
+
+{% block title %}{{ title | e }}{% endblock %}
+
+{% macro company_contact() %}{% if contact.email or contact.url %}
+<p data-sopho="company-contact">{{ _("The company's contact:") }}
+{% if contact.email %}<a href="mailto:{{ contact.email | e }}">{{ contact.email | e }}</a>{% endif %}
+{% if contact.email and contact.url %} &middot; {% endif %}
+{% if contact.url %}<a href="{{ contact.url | e }}" rel="noopener noreferrer">{{ contact.url | e }}</a>{% endif %}
+</p>
+{% endif %}{% endmacro %}
+
+{% block crumbs %}
+{{ ui.crumb(_("Courses"), lms_courses_url) }}{{ ui.crumb(title) }}
+{% endblock %}
+
+{% block page_content %}
+<div class="sopho-prose">
+<div class="sopho-head"><h1 class="sopho-title">{{ title | e }}</h1></div>
+<p>{{ _("This site is run for the company that offers its courses. The company decides about the personal data on it: a copy of your data, its correction or its deletion is a request to the company.") }}</p>
+<p>{{ _("Your request is sent to the company's administrators. Nothing is copied or deleted by itself: the company answers you and has it done.") }}</p>
+{% if not signed_in %}
+<div class="sopho-card">
+<p class="sopho-buttons"><a class="sopho-btn sopho-btn-solid" data-sopho="sign-in" href="{{ sign_in }}">{{ _("Sign in to send a request") }}</a></p>
+<p>{{ _("If you cannot sign in, contact the company directly.") }}</p>
+{{ company_contact() }}
+</div>
+{% elif not has_recipient %}
+<div class="sopho-card">
+<p data-sopho="no-recipient">{{ _("The company has no administrator on this site to send it to: contact the company directly.") }}</p>
+{{ company_contact() }}
+</div>
+{% else %}
+<form class="sopho-card" data-sopho="privacy-request">
+	<div class="sopho-field">
+		<label for="sopho-kind">{{ _("What is the request about?") }}</label>
+		<select id="sopho-kind" name="kind" class="sopho-input" required>
+			{% for key, label in kinds %}<option value="{{ key | e }}">{{ label | e }}</option>{% endfor %}
+		</select>
+	</div>
+	<div class="sopho-field sopho-field-gap">
+		<label for="sopho-message">{{ _("Message (optional)") }}</label>
+		<textarea id="sopho-message" name="message" class="sopho-input" rows="5" maxlength="{{ message_limit }}"></textarea>
+	</div>
+	<p class="sopho-buttons"><button class="sopho-btn sopho-btn-solid" type="submit">{{ _("Send to the company") }}</button></p>
+	<p data-sopho="privacy-answer" role="status"></p>
+</form>
+<script>
+(function () {
+	var SENT = {{ _("Sent. The company will answer you.") | tojson }};
+	var NOBODY = {{ _("The company has no administrator on this site to send it to: contact the company directly.") | tojson }};
+	var FAILED = {{ _("The request was not sent.") | tojson }};
+	var form = document.querySelector('form[data-sopho="privacy-request"]');
+	var answer = form.querySelector('[data-sopho="privacy-answer"]');
+	var button = form.querySelector('button[type="submit"]');
+	function messageOf(body) {
+		var text = "";
+		try {
+			if (body && body._server_messages) {
+				text = JSON.parse(JSON.parse(body._server_messages)[0]).message;
+			}
+		} catch (e) {}
+		// Server messages may hold markup: shown as text only.
+		return new DOMParser().parseFromString(String(text || ""), "text/html").body.textContent || FAILED;
+	}
+	form.addEventListener("submit", function (event) {
+		event.preventDefault();
+		if (button.disabled) {
+			return;
+		}
+		button.disabled = true;
+		answer.textContent = "";
+		var data = new URLSearchParams();
+		data.append("kind", form.elements.kind.value);
+		data.append("message", form.elements.message.value);
+		fetch("/api/method/sopho_lms.privacy_requests.send", {
+			method: "POST",
+			credentials: "same-origin",
+			headers: {
+				"Accept": "application/json",
+				"Content-Type": "application/x-www-form-urlencoded",
+				"X-Frappe-CSRF-Token": window.frappe && frappe.csrf_token || ""
+			},
+			body: data.toString()
+		}).then(function (response) {
+			return response.json().catch(function () { return {}; }).then(function (body) {
+				if (response.ok && body.message && body.message.status === "sent") {
+					answer.textContent = SENT;
+					form.elements.message.value = "";
+				} else if (response.ok) {
+					answer.textContent = NOBODY;
+				} else {
+					button.disabled = false;
+					answer.textContent = messageOf(body);
+				}
+			});
+		}).catch(function () {
+			button.disabled = false;
+			answer.textContent = FAILED;
+		});
+	});
+})();
+</script>
+{% endif %}
+</div>
+{% endblock %}

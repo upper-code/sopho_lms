@@ -1,0 +1,39 @@
+# The checks that need no bench. The test suite needs a site with the framework, LMS, MariaDB and
+# Redis and is run by hand: CONTRIBUTING.md, "Tests".
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The job only reads the repository; nothing here needs a write token or a secret.
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request supersedes the running check.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # The version the framework 16.68 needs. Ruff also refuses syntax newer than `requires-python`.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: python -m compileall -q sopho_lms
+      - name: Every path in hooks.py resolves
+        run: python -m unittest sopho_lms.tests.test_hook_paths
+      - run: python -m pip install --quiet "ruff==0.17.8" "build>=1.2,<2"
+      - run: ruff check .
+      # The source package, and the wheel from it: what is missing in the first is missing in both.
+      - run: python -m build --outdir dist
+      - name: What the packages contain
+        run: python .github/check_package.py dist

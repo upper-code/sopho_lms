@@ -1,0 +1,243 @@
+(none),(нет)
+(not available on this site yet),(на этом сайте пока недоступно)
+A SCORM chapter: Sopho material cannot be placed here.,Глава SCORM: сюда нельзя разместить материалы Sopho.
+A Sopho exam that was reissued keeps all its issues; switch this one off instead.,Перевыпущенный экзамен Sopho сохраняет все свои выпуски; вместо этого выключите этот.
+A Sopho exam that was reissued stays in its lesson; place the exam anew instead.,Перевыпущенный экзамен Sopho остаётся в своём уроке; вместо этого разместите экзамен заново.
+A Sopho exam's result appears here once you have taken the exam from its lesson in a course.,"Результат экзамена Sopho появится здесь, когда вы пройдёте экзамен из урока курса."
+A Sopho placement keeps its name: the connector and its reissues refer to it.,Размещение Sopho сохраняет своё имя: на него ссылаются коннектор и перевыпуски.
+"A column appears for each current Sopho exam of the course's lessons that is switched on, and for an earlier exam with results the gradebook shows. Place an exam (""Choose Sopho material"" at a lesson) or switch one on on the course's Sopho material page.","Столбец появляется для каждого текущего включённого экзамена Sopho в уроках курса, а также для прежнего экзамена с результатами, которые показывает журнал. Разместите экзамен (кнопка «Выбрать материал Sopho» у урока) или включите его на странице материалов Sopho курса."
+A course's Sopho material is shown to its authors (the instructors of the course in LMS) and to the site's moderators.,Материалы Sopho курса видят его авторы (преподаватели курса в LMS) и модераторы сайта.
+A course's gradebook is shown to its authors (the instructors of the course in LMS) and to the site's moderators.,Журнал оценок курса видят его авторы (преподаватели курса в LMS) и модераторы сайта.
+A filter was not one the gradebook knows. Choose the filters on the gradebook's page again.,Журнал не знает такого фильтра. Выберите фильтры на странице журнала заново.
+"A learner's data was restricted or erased, or was being changed, meanwhile: load the page again.","Тем временем данные ученика ограничили, стёрли или меняли: загрузите страницу снова."
+"A learner's data was restricted or erased, or was being changed, while the CSV was being made: download it again.","Пока готовился CSV, данные ученика ограничили, стёрли или меняли: скачайте его снова."
+"A learner's data was restricted or erased, or was being changed, while the gradebook was read: load it again.","Пока читался журнал, данные ученика ограничили, стёрли или меняли: загрузите его снова."
+A lesson of these chapters places Sopho content; the chapters cannot be merged.,"В одном из уроков этих глав размещены материалы Sopho, поэтому главы нельзя объединить."
+A lesson of this chapter places Sopho content; the chapter cannot be a SCORM package.,"В одном из уроков этой главы размещены материалы Sopho, поэтому глава не может быть пакетом SCORM."
+A lesson placing Sopho content cannot be merged with another lesson.,Урок с материалами Sopho нельзя объединить с другим уроком.
+Add chapters and lessons in LMS's course editor; then a Sopho exam can be placed in a lesson here.,Добавьте главы и уроки в редакторе курса LMS — после этого здесь можно будет разместить экзамен Sopho в уроке.
+All my Sopho results,Все мои результаты Sopho
+An active placement needs a lesson.,Включённому размещению нужен урок.
+Back to the courses,Вернуться к курсам
+Back to the gradebook,Вернуться к журналу оценок
+"Best, %","Лучший, %"
+Best: {0}%.,Лучший: {0}%.
+Cancel the reissue,Отменить перевыпуск
+"Choose ""all"" in the filters, or search for another name, to see more learners.","Выберите «все» в фильтрах или поищите другое имя, чтобы увидеть больше учеников."
+Choose Sopho material,Выбрать материал Sopho
+Choose a course to place Sopho exams in its lessons.,"Выберите курс, чтобы разместить экзамены Sopho в его уроках."
+Choose a course to see its learners' Sopho results.,"Выберите курс, чтобы увидеть результаты Sopho его учеников."
+Choose what the request is about.,"Выберите, о чём запрос."
+Continue the attempt started before the reissue,"Продолжить попытку, начатую до перевыпуска"
+Counts when,"Засчитывается, когда"
+Course not found.,Курс не найден.
+Current result: no score.,Текущий результат: без балла.
+Current score: 0% or no score.,Текущий балл: 0% или без балла.
+Current score: {0}%.,Текущий балл: {0}%.
+"Current, %","Текущий, %"
+Download CSV,Скачать CSV
+"Each exam's cell: the current score, the best one, how many scores were received and the time of the last (UTC). ""Passed"" marks a pass; ""no score"" means the tool sent a result without a score, which is not 0.","В ячейке экзамена: текущий балл, лучший, сколько оценок получено и время последней (UTC). «Сдан» — экзамен сдан; «нет балла» — инструмент прислал результат без балла, это не 0."
+Every learner of these filters but those whose data is restricted; the download is recorded.,"Все ученики по этим фильтрам, кроме тех, чьи данные ограничены; скачивание записывается в журнал."
+Exam passed,Экзамен сдан
+Go to the courses,Перейти к курсам
+Go to the current exam: {0},Перейти к текущему экзамену: {0}
+Gradebook,Журнал оценок
+Gradebook of this course,Журнал оценок курса
+Gradebook: {0},Журнал оценок: {0}
+Gradebooks,Журналы оценок
+Gradebooks of my courses,Журналы оценок моих курсов
+"If you cannot sign in, contact the company directly.","Если не получается войти, свяжитесь с компанией напрямую."
+Link for the lesson:,Ссылка для урока:
+Load it again,Загрузите снова
+"Log in or sign up to enroll and keep track of your progress.","Войдите, чтобы записываться на курсы и следить за своим прогрессом."
+Message (optional),Сообщение (необязательно)
+My Sopho results,Мои результаты Sopho
+Name or address,Имя или адрес
+No Sopho exam in this lesson.,В этом уроке нет экзамена Sopho.
+No Sopho exams to show yet.,Пока нет экзаменов Sopho для журнала.
+No Sopho results yet.,Результатов Sopho пока нет.
+No learners for these filters.,Нет учеников по этим фильтрам.
+No learners in this course yet.,В курсе пока нет учеников.
+"Nobody is enrolled in this course yet. Learners appear here once they enrol in the course in LMS, or once a Sopho exam of the course sends a result for them.","На курс пока никто не записан. Ученики появятся здесь, когда запишутся на курс в LMS или когда экзамен Sopho этого курса пришлёт по ним результат."
+Not passed yet,Пока не сдан
+Only a Moderator can manage a Sopho placement without a lesson.,Размещением Sopho без урока может управлять только модератор.
+Only an author of course {0} can change its Sopho placements.,Размещения Sopho курса {0} может менять только автор курса.
+Only an author of the course can see its Sopho material.,Материалы Sopho курса может видеть только его автор.
+Only an author of the course can see its gradebook.,Журнал оценок курса может видеть только его автор.
+Only the current issue of a Sopho exam can be required.,Обязательным может быть только текущий выпуск экзамена Sopho.
+Open in Sopho,Открыть в Sopho
+Open once,Открыть один раз
+Open the course in LMS,Открыть курс в LMS
+"Pass mark, %","Проходной балл, %"
+Pass mark: {0}%.,Проходной балл: {0}%.
+Place anew as the next issue,Разместить заново как следующий выпуск
+Re-judging the results of {0} after a lower pass mark stopped with an error; it is tried again within the hour.,Пересчёт результатов «{0}» после снижения проходного балла остановился с ошибкой; он будет повторён в течение часа.
+Reissue,Перевыпустить
+Removed {0} unfinished progress rows of the lesson.,Удалено незавершённых записей прогресса урока: {0}.
+Requests about your personal data go to the company that runs this site.,"Запросы о ваших персональных данных направляются компании, для которой работает этот сайт."
+Requests about your personal data go to the company that runs this site: {0},"Запросы о ваших персональных данных направляются компании, для которой работает этот сайт: {0}"
+Requests go to the company,Запросы направляются компании
+Results received: {0}.,Получено результатов: {0}.
+Scores,Оценок
+Send a request to the company,Отправить запрос компании
+Send the search in the request's body.,Передайте поиск в теле запроса.
+Send to the company,Отправить компании
+Sent. The company will answer you.,Отправлено. Компания вам ответит.
+Sign in to see a course's gradebook.,"Войдите, чтобы увидеть журнал оценок курса."
+Sign in to send a request,"Войдите, чтобы отправить запрос"
+Sign in to send a request.,"Войдите, чтобы отправить запрос."
+Sopho,Sopho
+Sopho content cannot be placed in a SCORM lesson.,Материалы Sopho нельзя разместить в уроке SCORM.
+Sopho exam,Экзамен Sopho
+Sopho item not found.,Материал Sopho не найден.
+Sopho material,Материалы Sopho
+Sopho material of my courses,Материалы Sopho моих курсов
+Sopho material of the course,Материалы Sopho курса
+Sopho material of this course,Материалы Sopho этого курса
+Sopho material: {0},Материалы Sopho: {0}
+Sopho placement not found.,Размещение Sopho не найдено.
+Sopho results,Результаты Sopho
+Switched on,Включён
+"The Sopho exams {0} belong to their course and would hold the lesson in the new one without a way to pass them. Switch them off first, then place the exams anew in the new course.","Экзамены Sopho {0} принадлежат своему курсу и удерживали бы урок в новом курсе без возможности их сдать. Сначала выключите их, затем разместите экзамены заново в новом курсе."
+The change was not saved.,Изменение не сохранено.
+The company has no administrator on this site to send it to: contact the company directly.,"У компании нет на этом сайте администратора, которому можно отправить запрос: свяжитесь с компанией напрямую."
+The company's contact:,Контакт компании:
+The course of this lesson is not consistent; only a Moderator can change its Sopho placement.,Курс этого урока определён неоднозначно; изменить его размещение Sopho может только модератор.
+The filter {0} is not a text.,Фильтр {0} — не текст.
+The gradebook is too large for one CSV ({0} learners): choose a batch.,Журнал слишком велик для одного CSV ({0} учеников): выберите группу.
+The gradebook is too large for one CSV: choose a batch.,Журнал слишком велик для одного CSV: выберите группу.
+The gradebook's filters were refused,Фильтры журнала отклонены
+The learner's data is restricted at the company's request: nothing is shown.,Данные ученика ограничены по запросу компании: ничего не показывается.
+The lesson is completed.,Урок пройден.
+"The lesson is not completed yet: it may have other requirements (another exam, a quiz, a video).","Урок ещё не пройден: у него могут быть другие требования (другой экзамен, тест, видео)."
+The message is longer than {0} characters.,Сообщение длиннее {0} символов.
+The page is out of date; reload it.,Страница устарела: загрузите её заново.
+The pass percentage must be a number.,Проходной процент должен быть числом.
+The pass percentage must be between 0 and 100.,Проходной процент должен быть от 0 до 100.
+The request was not sent.,Запрос не отправлен.
+The results of {0} are being re-judged after a lower pass mark: its passes may still change.,Результаты «{0}» пересчитываются после снижения проходного балла: отметки о сдаче ещё могут измениться.
+This Sopho placement belongs to course {0} and stays there. Place the exam anew in a lesson of the other course.,Это размещение Sopho принадлежит курсу {0} и остаётся в нём. Разместите экзамен заново в уроке другого курса.
+"This Sopho placement belongs to course {0}, and its lesson is no longer in that course; it cannot be switched on. Place the exam anew in the lesson's course.","Это размещение Sopho принадлежит курсу {0}, а его урока в этом курсе больше нет; включить его нельзя. Разместите экзамен заново в курсе, которому принадлежит урок."
+This Sopho placement has results in course {0} and stays there. Place the exam anew in a lesson of the other course.,"У этого размещения Sopho есть результаты в курсе {0}, и оно остаётся в нём. Разместите экзамен заново в уроке другого курса."
+This batch is not one of the course's.,Эта группа не относится к курсу.
+This course has no chapters yet.,В курсе пока нет глав.
+This exam cannot be opened now: the course's author is placing it anew.,Сейчас этот экзамен нельзя открыть: автор курса размещает его заново.
+This exam was reissued.,Этот экзамен перевыпущен.
+This is not the current issue of the Sopho exam: {0} cannot be changed.,Это не текущий выпуск экзамена Sopho: {0} изменить нельзя.
+This issue of the exam is not in use.,Этот выпуск экзамена не используется.
+"This lesson is recorded in another course than its chapter, which is in course {1}; saving it moves it there. The Sopho exams {0} belong to their course and would hold the lesson in course {1} without a way to pass them. Switch them off first, then place the exams anew in course {1}.","Этот урок записан в другом курсе, чем его глава, которая находится в курсе {1}; при сохранении он будет перенесён туда. Экзамены Sopho {0} принадлежат своему курсу и удерживали бы урок в курсе {1} без возможности их сдать. Сначала выключите их, затем разместите экзамены заново в курсе {1}."
+This lesson places Sopho content and cannot be a SCORM package.,"Этот урок содержит материалы Sopho, поэтому не может быть пакетом SCORM."
+This name is kept for a deleted course's results. Choose another.,Это название закреплено за результатами удалённого курса. Выберите другое.
+This page is past the last one:,Эта страница за последней:
+This page is past the last one: back to the first.,Эта страница за последней: вернуться к первой.
+This reissue of the exam is not open yet.,Этот перевыпуск экзамена ещё не открыт.
+"This site is run for the company that offers its courses. The company decides about the personal data on it: a copy of your data, its correction or its deletion is a request to the company.","Этот сайт работает для компании, которая предлагает на нём курсы. Решения о персональных данных на сайте принимает компания: копия ваших данных, их исправление или удаление — это запрос к компании."
+Too large for one CSV,Слишком велико для одного CSV
+Unknown completion rule.,Неизвестное правило засчитывания.
+Unknown status {0}.,Неизвестный статус {0}.
+Updated (UTC),Обновлено (UTC)
+What is the request about?,О чём запрос?
+You are not an author of any course.,Вы не автор ни одного курса.
+You cannot open this lesson.,Вы не можете открыть этот урок.
+Your personal data,Ваши персональные данные
+Your request is sent to the company's administrators. Nothing is copied or deleted by itself: the company answers you and has it done.,Ваш запрос получат администраторы компании. Ничего не копируется и не удаляется автоматически: компания ответит вам и выполнит запрос.
+a copy of my data,копия моих данных
+a correction of my data,исправление моих данных
+a deleted course,удалённый курс
+all,все
+back to the first,к первой
+belongs to another course,принадлежит другому курсу
+best,лучший
+counts when attempted,засчитывается за попытку
+data restricted,данные ограничены
+deleted,удалён
+earlier,прежний
+"earlier issue, replaced by {0}","прежний выпуск, заменён на «{0}»"
+its lesson is not in the outline,его урока нет в программе курса
+its lesson was deleted,его урок удалён
+kept in another course with its results,остался в другом курсе вместе с результатами
+lost at the tool: place the exam anew as its next issue,потерян в инструменте: разместите экзамен заново как следующий выпуск
+"lost at the tool: placing the exam anew as its next issue needs reissue switched on for this site (the flag sopho_reissue, set by the site's operator)","потерян в инструменте: чтобы разместить экзамен заново как следующий выпуск, на сайте нужно включить перевыпуск (флаг sopho_reissue, его ставит оператор сайта)"
+moved to another course,перенесён в другой курс
+"not enrolled, with results","не записан, есть результаты"
+not passed every current exam,сдал не все текущие экзамены
+not required,необязательный
+pass mark {0}%,проходной балл {0}%
+passed every current exam,сдал все текущие экзамены
+reissue awaiting the tool's confirmation: it takes over once it is opened once,"перевыпуск ждёт подтверждения инструмента: он вступит в силу, когда его откроют один раз"
+reissue cancelled,перевыпуск отменён
+reissue not confirmed: another reissue of this exam was,перевыпуск не подтверждён: подтверждён другой перевыпуск этого экзамена
+scores received,получено оценок
+something else about my data,другое о моих данных
+switched off,выключен
+the deletion of my account and data,удаление моей учётной записи и данных
+until then the lesson keeps requiring this exam (passes of its issues still count),до тех пор урок по-прежнему требует этот экзамен (сдачи его выпусков засчитываются)
+{0} must be 0 or 1.,{0} должно быть 0 или 1.
+0 or no score,0 или нет балла,Sopho
+Batch,Группа,Sopho
+"LMS progress, %","Прогресс в LMS, %",Sopho
+Learner,Ученик,Sopho
+Not attempted,Не было попыток,Sopho
+Page {0},Страница {0},Sopho
+Passed,Сдан,Sopho
+attempted,есть попытка,Sopho
+awaiting grading,ждёт оценки,Sopho
+disabled,отключён,Sopho
+graded,оценено,Sopho
+grading failed,оценка не удалась,Sopho
+no,нет,Sopho
+no score,нет балла,Sopho
+no score received,оценок не получено,Sopho
+enrolled,записан,Sopho
+not enrolled,не записан,Sopho
+pass at {0}%,сдан от {0}%,Sopho
+passed,сдан,Sopho
+yes,да,Sopho
+Install Frappe Learning,Установить приложение
+"Address of the LiveCode server that runs the code learners write in programming exercises. Leave it blank to use Frappe's hosted server, or see https://docs.frappe.io/learning/falcon-self-hosting-guide to host your own.","Адрес сервера LiveCode, который выполняет код учеников в упражнениях по программированию. Его задаёт только системный администратор; пока адрес не задан, упражнения по программированию на этом сайте недоступны."
+"Selling a paid course or certificate needs the Payments app. Install it from the Frappe Marketplace, then turn on pricing here.","Чтобы продавать платный курс или сертификат, нужно приложение Payments. Попросите администратора сайта установить его, затем включите цены здесь."
+"<p>Dear {{ member_name }},</p>
+
+<p>You have been enrolled in our upcoming batch {{ batch_name }}.</p>
+
+<p>Thanks,</p>
+<p>Frappe Learning</p>","<p>Здравствуйте, {{ member_name }}!</p>
+
+<p>Вы записаны в предстоящий поток {{ batch_name }}.</p>
+
+<p>С уважением,</p>
+<p>Sopho LMS</p>"
+"Dear {{ member_name }},
+
+You have been enrolled in our upcoming batch {{ batch_name }}.
+
+Thanks,
+Frappe Learning","Здравствуйте, {{ member_name }}!
+
+Вы записаны в предстоящий поток {{ batch_name }}.
+
+С уважением,
+Sopho LMS"
+Frappe Mail site,Сайт почтового сервиса
+Send and receive through Frappe Mail,Отправка и получение почты через этот почтовый сервис
+Setting up Frappe Mail requires you to have an API key and API Secret of your email account. Read more,Для настройки этого почтового сервиса нужны API-ключ и API-секрет вашей почтовой учётной записи. Подробнее
+Nothing has been exported or deleted. A copy or a deletion is done by the site's operator at the company's instruction (the subject above names the person).,"Ничего не скопировано и не удалено. Копию или удаление выполняет оператор сайта по поручению компании (человека обозначает субъект, указанный выше)."
+A person asks the company about their personal data on {0}.,Человек обращается к компании по поводу своих персональных данных на {0}.
+Request: {0},Запрос: {0}
+Name: {0},Имя: {0}
+Address: {0},Адрес: {0}
+Message: {0},Сообщение: {0}
+Subject (this site's pseudonymous id of the person): {0},Субъект (псевдонимный идентификатор человека на этом сайте): {0}
+A personal data request on {0},Запрос о персональных данных на {0}
+About and source code,О приложении и исходном коде
+Revision:,Ревизия:
+"Licence: GNU Affero General Public License, version 3 or later","Лицензия: GNU Affero General Public License, версия 3 или новее"
+"Parts adapted from other projects are named in this file of the source:","Части, взятые из других проектов и изменённые, названы в этом файле исходного кода:"
+Source code of this version,Исходный код этой версии
+"The source holds the whole app: these pages, the operations for the site's operator and the command that runs them.","Исходный код содержит всё приложение: эти страницы, операции для оператора сайта и команду, которая их выполняет."
+The address of this version's source is not set correctly on this site. Ask the site's operator for it.,Адрес исходного кода этой версии на этом сайте задан неверно. Спросите его у оператора сайта.
+It is an independent app for these open-source projects and is not affiliated with their authors:,Это независимое приложение для следующих проектов с открытым исходным кодом; с их авторами оно не связано:
+"This software comes without any warranty, to the extent permitted by law.","Программа предоставляется без каких-либо гарантий в пределах, допустимых законом."
+The project's repository:,Репозиторий проекта:
+The project's repository,Репозиторий проекта
+The project's repository may not hold the exact source of this installation.,В репозитории проекта может не быть точного исходного кода этой установки.

@@ -1,0 +1,433 @@
+# Privacy: people, restriction, erasure, exports
+
+Code: `sopho_lms/privacy.py`, `sopho_lms/privacy_requests.py`; the functions run through [the
+command](operations.md#the-command) (capability `privacy.v1`). What guests see and how long logs are kept is in
+[site-policy.md](site-policy.md); the terms "operator", "company", "owner" are defined in the
+[README](../README.md#documents).
+
+This document describes what the software does. Whether that satisfies the law that applies to a site is for the company
+and its advisers to decide.
+
+- [The subject](#the-subject)
+- [Restricted and disabled people](#restricted-and-disabled-people)
+- [Functions](#functions)
+- [Erase profile 1](#erase-profile-1)
+- [What an erasure leaves](#what-an-erasure-leaves)
+- [The payment archive](#the-payment-archive)
+- [Markers after a restore](#markers-after-a-restore)
+- [Requests of a person](#requests-of-a-person)
+- [Checks](#checks)
+- [For developers](#for-developers)
+
+## The subject
+
+A **subject** (`Sopho Subject`) is the site's pseudonymous id of a person: a uuid4 in its canonical form (lower case,
+hyphens). It is what the operator, a system of record outside the site and an external tool call the person by, instead
+of the e-mail address. An LTI connector sends it as `sub`.
+
+- It is made with the user, in the same transaction, so it exists for people who never opened an external tool, and
+  every backup that holds the user holds it. Users from before the installation got theirs then.
+- Administrator and Guest have none: `subject_for` answers `unknown_user`, a restriction or erasure `standardUser`.
+- It never changes, also when the user is renamed, and is never given to anyone else.
+- Only `privacy.py` writes it; the desk and the API cannot.
+- After a deletion or an erasure the row stays as a **tombstone** without the user: the subject, its flags, the erase
+  profile, two timestamps.
+- A rename keeps the subject and remembers the former name (`former_names`) while the user lives. Erasure and export
+  search for a former name only while no other user holds that address.
+- **Merging two users is refused** when the merged one has a subject. A system of record would know the person by both
+  subjects; an erasure would name one, and its replay on a backup from before the merge would miss the other. Erase the
+  duplicate account instead. A merged user without a subject (inserted past the ORM) is merged, and its name and e-mail
+  are remembered; a merge into a restricted user is refused.
+
+The subject belongs to this app and not to a connector: the privacy functions work whether or not a connector is
+installed.
+
+## Restricted and disabled people
+
+| | Restricted (`restrict_subject`) | Disabled (the user's `enabled` is off) |
+|---|---|---|
+| How it ends | not by itself, and not by enabling the user: a save that enables them is refused, and so is a sign-in after a plain write | by enabling the user |
+| Sessions | dropped at once | dropped at once, also when no web request disabled them |
+| API key, OAuth | key and secret cleared, tokens revoked, authorization codes invalidated | not usable, as the framework decides |
+| At the [connector interface](connector-interface.md) | no role, no subject, no user; results refused: `restricted` | the same: `unknown_user` or `disabled` |
+| On the gradebook | their name and "data restricted", nothing else; never in the CSV | marked "disabled" |
+
+A restriction stops the person, not LMS's processing of their rows: mails LMS has scheduled (a reminder of a batch, a
+live class or a payment) still go out, and completion marks already queued still run. An erasure ends both.
+
+## Functions
+
+Arguments are the keys of the command's JSON object. A subject may be written in any spelling of its uuid. Every
+answer has `format` (`sopho.lms-privacy-report.v1`), `action` and `status`, and holds no personal data. The one
+exception is `export_subject`: its answer is the export, with a `format` of its own and no `action`. `operation` is
+optional: your own task id, repeated in the report. The site is idempotent by the state of the subject; that one task
+means one subject and one action is for your tooling to ensure.
+
+`restrict_subject`, `erase_subject` and `apply_markers` run under READ COMMITTED: their searches through the whole
+database lock only the rows they change, so the site's users are not held up for as long as an erasure takes.
+
+### `subject_of(email)`
+
+The subject of the user with this address (name or e-mail, any case): `subject`, `restricted`, `enabled`. The answer
+does not repeat the address. Reads only. `found`, `unknownUser` (also Administrator and Guest), `ambiguousUser`,
+`noSubject` (a user inserted past the ORM; the next migrate makes one), `invalidEmail`.
+
+### `restrict_subject(sub, operation=null)`
+
+Sets the restriction. `restricted` (with `sessionsDropped`), `alreadyRestricted`, `alreadyErased`, `userGone`,
+`standardUser`, `unknownSubject`, `invalidSubject`.
+
+### `erase_subject(sub, profile=1, operation=null)`
+
+Erases the person under the [profile](#erase-profile-1). The command first restricts the person and commits, then writes
+the site's waiting queues into the database and commits, then erases. So the person's own activity is refused before
+their rows are read, and the erasure finds what the queues held.
+
+| `status` | Meaning |
+|---|---|
+| `erased` | with `counts`, `jobRecordTerms` and, when a payment was archived, `archivedUntil` |
+| `alreadyErased` | with the profile it was erased under. The clean-up after the commit runs again, in case the first run stopped before it |
+| `userGone` | somebody deleted the user around these functions. Their addresses went with the user, so nothing can be searched for and the subject is not marked erased. What that deletion left is the operator's to find |
+| `standardUser`, `unknownSubject`, `invalidSubject`, `unknownProfile` | refused; with an unknown profile nothing is written, not even the restriction |
+
+- `counts` says how much was done per doctype and step, among them `archivedPayments`, `queuedEntries`, `jobRecords`,
+  `emailAccounts`, `addressLinksCleared`, `settingsCleared`.
+- `jobRecordTerms` says how long the bench may keep records of background jobs: `finishedSeconds` (600 by default) and
+  `failedSeconds` (604 800, seven days). Tell the person if you answer their request.
+- `archivedUntil` is the latest date an archived payment is kept to under the present term.
+
+**A fault** rolls the erasure back; run it again. Expected faults: a deadlock; Redis out of reach; a former address of
+the person that somebody else takes while the erasure runs; and **course exports that cannot be checked**
+(`error` `UnverifiableArchive`, `files` names their File rows): delete or re-export these files, then run it again.
+
+### `export_subject(sub)`
+
+`sopho.lms-subject-export.v1`. `exported`, `noUser` (retired), `unknownSubject`, `invalidSubject`. Reads only.
+
+| Part | Contents |
+|---|---|
+| `subject`, `exportedAtUtc`, `state` | the subject, the time, and whether it is restricted, retired or erased |
+| `user`, `formerNames` | the user without keys; earlier names of the account |
+| `data` | every row the erase profile deletes as the person's, with child rows. Live credentials read `"withheld"` |
+| `mentions` | texts of others that mention the person's address: 80 characters on each side, at most five per field, not the row and not its attachments |
+| `settings` | defaults and saved list and form settings |
+| `references` | names of others' rows that link to the person or that they own or last changed; a count of `"withheld"` where the name is a credential |
+| `files` | `fileUrl`, `fileName`, `size`, `private`, and `path` on the bench, inside the site's file folders only. Copying them is yours |
+| `archivedPayments` | for an erased subject (`noUser`): what the [archive](#the-payment-archive) keeps |
+
+Not in it: the person's sessions. Write the export with `--output` into a directory only root or the operator reads,
+and delete it soon. When you copy the files, open them with `O_NOFOLLOW` and check that the opened file is still
+inside the site's `public/files` or `private/files`: it may have been exchanged for a link since.
+
+### `apply_markers(markers=null, path=null)`
+
+Repeats restrictions and erasures [after a restore](#markers-after-a-restore). `applied` with `count` and a tally per
+answer, or `invalidFormat`.
+
+### `sweep_orphan_files(dry_run=false)`
+
+Deletes, or only counts, the files directly in the site's `public/files` and `private/files` that no File row names.
+`swept` with `dryRun`, `orphans`, `deleted`, `bytes`. Not touched: folders below them (other features keep their own
+files there), symbolic links, and the database of a DuckDB Sync.
+
+**Deleted files cannot be brought back. Run it only while the site is [closed](operations.md#suspending-a-site)**: an
+upload whose row is not committed yet looks like an orphan. Run it with `{"dry_run": true}` first. After a restore whose
+database is older than the files, it deletes every file uploaded since; copy the folders first if you may need them.
+
+### `export_company(directory)`
+
+Writes the site's data into `directory` (an absolute path, new or empty, not a link; made with mode 0700). `exported` or
+`invalidDirectory`.
+
+| In the directory | Contents |
+|---|---|
+| `manifest.json` | `sopho.lms-company-export.v1`; with archived payments also `blocked`: those rows are for bookkeeping only, until their term |
+| `data/<doctype>.json` | every doctype of LMS and this app, and the framework's Discussion Topic, Discussion Reply and File, with child rows, without Password fields |
+| `data/User.json` | users and roles, no passwords or keys |
+| `files/public`, `files/private` | the files; symbolic links are neither followed nor copied |
+
+Not in it: the framework's contacts and addresses. Encrypt the directory before you hand it over.
+
+## Erase profile 1
+
+`privacy.erase_profile_1`. **A released profile never changes.** Its lists are pinned by a digest
+(`privacy.profile_digest`), and a change of what is erased is a new profile beside it. So a marker replayed after a
+restore erases what the erasure removed the first time.
+
+"The person's address" is their current e-mail or user name, and former ones that nobody else holds now. It is matched
+as a whole address: `a@b.co` inside `aa@b.co` is another one.
+
+### LMS
+
+- **Deleted**, with child rows, attachments and their trail (versions, comments, communications, shares, assignments,
+  follows, notifications, the global search): enrolments in courses and batches, progress, submissions of quizzes,
+  assignments and programming exercises, violation logs of quizzes, certificates with requests and evaluations, badge
+  assignments, batch feedback, course interest, lesson notes, attendance of live classes, watch durations, job
+  applications, payments (a paid one is [archived](#the-payment-archive) first), their Zoom and Google Meet accounts,
+  mentor mappings, their evaluator record, their rows as instructor of courses and batches and as author of quizzes,
+  questions, assignments, exercises and programs, program memberships, course reviews (`LEARNING`, `DEPENDENT`).
+- **Cleared** in other people's rows: links to the person, such as an evaluator or the host of a live class (`CLEARED`),
+  and links to deleted rows (`LINKS_CLEARED`).
+- **Payment requests** to the gateway (`Integration Request`): they hold the payer's name and e-mail.
+- **LMS's course exports.** LMS keeps the ZIP of an exported course as a private file of whoever exported it. An export
+  whose JSON names the person's address is deleted.
+
+  | The unattached private ZIP | Is |
+  |---|---|
+  | lists `course.json` in its directory | a course export: checked |
+  | has no `course.json` | somebody's upload: skipped |
+  | has a directory that cannot be read (over 8 MiB, no archive) | skipped, unless its name is LMS's for an export (`<course>_<YYYYmmdd_HHMMSS>_<8 hex>.zip`): then a fault |
+  | is a course export with more than 10 000 entries, a JSON member over 64 MiB, over 256 MiB of JSON, or a JSON member that cannot be read | a fault: the erasure never guesses |
+
+  So any user can stop erasures with a broken ZIP of such a name, until the operator deletes it. That was preferred to
+  keeping an export of the person unread.
+
+### The framework
+
+- **The `User` is deleted whole**, with roles, settings, sessions, defaults, the password row and Notification
+  Settings. No Deleted Document is left. The `User.on_trash` of the framework and of every app runs. There is no
+  stand-in user: a System Manager could enable one, and it would link the traces of one person.
+- **Rows of every app's `user_data_fields`**: access and activity logs, comments, contacts, addresses, communications,
+  mail queues, group memberships, versions, files attached to the user, and so on. A connector's rows are among them.
+- **Personal tables** (`FRAPPE_PERSONAL`): route history, notifications, to-dos, shares, permissions, follows, filters,
+  dashboards, OAuth codes and tokens, invitations, reminders, calendars, data requests and others.
+- **Free-text rows that name the address** (`FRAPPE_TEXT`): error logs with their metadata, deleted documents, versions,
+  comments, communications, mail queues, notifications, unhandled mails, job logs, integration requests, the global
+  search.
+- **Files** attached to them or to deleted rows, and their own unattached uploads that no kept row uses. A URL counts
+  as used only as a whole. A file they attached to somebody else's row stays.
+- **Communications** about their rows with the replies, and discussion topics and replies they wrote.
+
+Then through the whole database, except the site's metadata (`METADATA_TABLES`):
+
+| Found | Becomes |
+|---|---|
+| a field fetched from the person or from a deleted row (`fetch_from`) | `erased-subject`; a link, choice, date, image or file is cleared; a number stays |
+| a Link to User or an e-mail field that equals the person | cleared |
+| a setting that equals their address (a contact address, a sender) | cleared; the company sets it anew |
+| `owner`, `modified_by` | `erased-subject` |
+| a row named by their address, a mail account too (counted as `emailAccounts`: mail under that address stops) | deleted with child rows |
+| the address in any text column, also URL-encoded | `erased-subject`; in a unique column with a random suffix |
+
+A full name or user name is **not** searched for elsewhere: a name would hit namesakes, and other people's data.
+
+### This app, a connector
+
+- Results and completion marks are deleted. Placements the person made stay as the company's content, without their
+  name.
+- The subject becomes the tombstone: retired, restricted, `erased_profile` 1.
+- A connector's rows go through its `user_data_fields` and its `User.on_trash`.
+
+### Redis
+
+What waits to be written would bring the person back, so it is purged before and after the commit
+(`privacy.purge_site_queues`):
+
+- the global search's queue and the framework's deferred inserts (error logs, access logs). In an entry that holds
+  several people's records only the person's are taken out;
+- rate-limit counters named by the address;
+- requests that the framework's Recorder and Monitor hold about the person.
+
+### Background jobs
+
+The records of the bench's jobs for this site are purged before and after the commit (`privacy.purge_job_records`):
+
+| Job | What happens |
+|---|---|
+| queued in the person's session, waiting or ended | deleted with its result |
+| ended, and naming the address in its arguments, description or error | deleted with its result |
+| a mailing waiting to run, to the person and others | the person is taken out; the others get theirs. Without a recipient left it is deleted |
+| somebody else's, waiting to run | left to run: deleting it would lose other people's work. Its arguments and description are not read |
+| running now | left; its record expires at `jobRecordTerms` |
+| finished, where only the return value might name the person | left; it expires after ten minutes. Reading it would mean unpickling other apps' objects |
+
+A record deleted before the commit is not brought back by a rollback.
+
+### After the commit
+
+The site's caches are cleared. The files are deleted from disk; one that cannot be removed is an orphan for
+`sweep_orphan_files`. LMS's SQLite search indexes are dropped and their rebuild is queued, under the lock of their
+build; a build that holds the lock for more than two minutes leaves the index in place, and the clean-up is queued
+again.
+
+## What an erasure leaves
+
+By design:
+
+- content the person wrote for the company (courses, lessons, quizzes), without their name;
+- other people's text that names them by anything but the e-mail address;
+- the **contents of files**, except LMS's course exports: a CSV, a PDF, an attachment of somebody else's row;
+- the name on disk of a kept file that contains their address. The URL in the database is rewritten; the file stays
+  reachable under the old name, if public, until `sweep_orphan_files`;
+- `zeb@x.com` inside a longer valid address, such as `report-zeb@x.com` or `zeb@x.com.pdf`. An encoded address after
+  an encoded delimiter (`mailto%3Azeb%40x.com`) goes;
+- the tombstone, the archived payments, and an address other people's payments use, without the person;
+- somebody else's waiting job, as above.
+
+Other people lose something too: a group mail or a mail queue row that names the person is deleted for all its
+recipients; replies to a topic they wrote stay without the topic; a course may be left without an instructor (LMS
+needs one before publishing it).
+
+Known windows, not closed:
+
+- LMS's own writers (a quiz submitted, progress saved) do not take the person's `User` row first. A request that was
+  already running when the restriction was committed may still write a row during the erasure. Erase people who are not
+  signed in, or close the site, to rule it out.
+- An entry the scheduler writes from Redis into a table the erasure has already read stays there. The window is as long
+  as the erasure.
+- The guarantee "no traces" is for what was committed before the erasure read it.
+- Two erasures at once of people whose addresses share a title may deadlock. One is then a fault; run it again.
+- The numbering counter of an address stays in two rare cases: one named in another language and retitled later, and a
+  counter of another doctype whose name ends like an address type. A System Manager can delete it.
+
+## The payment archive
+
+Payments are kept for bookkeeping, without the person's name, in a doctype of this app: `Sopho Archived Payment`.
+LMS's row is copied before it goes; its trail, which holds the old billing name, goes with it.
+
+**What is archived** (`PAYMENT_ARCHIVED`): a payment with a total above zero that
+
+- LMS marked as received (`payment_received`), or
+- the gateway took although LMS did not mark it: a gateway request `Authorized` or `Completed`. It keeps
+  `payment_received` 0 and `paid_by_gateway`, for the company to reconcile or refund.
+
+An unpaid payment and a free one (a coupon for the whole price) go without a trace, and so does a paid one that is
+already past the company's term. A paid payment without a subject to keep it under is a fault, never an erasure
+without the archive.
+
+The evidence for the second kind is the gateway's request on the site, kept 30 days at most. Once it is cleared, or
+while it still says `Queued` or `Failed`, an unmarked payment looks like an abandoned checkout and goes. The gateway's
+own records decide: **reconcile such payments, and mark them received, before you erase somebody.**
+
+| Kept (`PAYMENT_KEPT`, `ARCHIVE_FIELDS`) | Not kept (`PAYMENT_ERASED`) |
+|---|---|
+| the payment's name and date; currency and amounts; what was bought, as text; the coupon's id; the gateway's `order_id` and `payment_id`; `payment_received`; the subject; `payment_date`, `payment_year`, `retain_until` | member, billing name, address, GSTIN, PAN, source, consent, the coupon's code (it may be a person's name) |
+
+LMS stores no time of payment. The date is that of the earliest completed gateway request, or the earliest authorized
+one; without any, the row's creation with the year of its last change. So a payment is never dated a year too early,
+but a row edited later is kept longer.
+
+Neither LMS nor the Payments app issues invoices, so no buyer's details are kept. Keep your invoices in your accounting.
+
+**Addresses.** The person's `Address` rows go. An address that other people's payments use stays, without the person:
+their e-mail, phone, fax and links. An address named after the person goes all the same, and the others lose the link.
+"Named after" means: their address as a whole, or every word of their name as whole words in any order. An address
+titled by a name they had earlier is not recognised; it stays without their e-mail, phone and fax.
+
+### The term
+
+Rows are kept until 31 December of the payment's year plus **six years**, the longest term of the bookkeeping law this
+was written for. The daily job `privacy.expire_archived_payments` then deletes them.
+
+- The company may shorten it: `sopho_lms_payment_retention_years` in the site's **own** `site_config.json`, a number
+  from 1 to 6 (`bench set-config --parse`), or `"none"` to keep none.
+- Any other value counts as six and is reported, `0` and `"3"` too; so is the key in the bench's common config, which
+  is not read.
+- `retain_until` always holds the six years, so a term that is lengthened again keeps the rows that are still there.
+- A longer term is not possible. Who must keep payments longer exports them with `export_company` before the term ends.
+
+### The term on a restored site
+
+The job decides by the date and the present key alone. A backup from before the rows were deleted, restored after the
+term was raised, brings them back. So record outside the site the shortest term that ever applied (`"none"` is the
+shortest), and after a restore set it and run the job before the site opens. The app does not do this by itself.
+
+### Who reads it
+
+The role **`Sopho Payment Archive`**, for reading, reports, export and print; the company's Moderators and owner do
+not see it. Nobody can change a row. Beyond the role: Administrator, and System Managers, who can give the role, use a
+console or share a row. A shared row is reported, and `info()` counts the role's holders. Give the role only to whom
+the company names.
+
+## Markers after a restore
+
+A backup brings back people who were erased or restricted since. So keep a list outside the site of every restriction
+and erasure (subject, action, profile, time), and give it to `apply_markers` after a restore:
+
+```json
+{"path": "/absolute/path/markers.json"}
+```
+
+The file's format is `sopho.lms-site-privacy-markers.v1`:
+
+```json
+{
+  "format": "sopho.lms-site-privacy-markers.v1",
+  "count": 1,
+  "markers": [
+    {"subject": "<uuid>", "action": "erase", "profile": 1, "recordedAtUtc": "2026-01-31T10:00:00Z"}
+  ]
+}
+```
+
+- `action` is `restrict` or `erase`. The markers are applied from the oldest to the newest, whatever their order in
+  the list.
+- A `count` that is not the list's length is `invalidFormat`, as is a file that cannot be read.
+- A subject the site does not know is skipped and counted (`unknownSubject`): the person is not in this backup, or the
+  uuid in the list is wrong. An invalid marker (no uuid, an unknown action or profile) is counted (`invalid`) and never
+  applied.
+- A failed erasure is a fault, and nothing is committed. Everything may be run again.
+
+Do it while the site is closed, before the scheduler and the workers start, and run `sweep_orphan_files` afterwards.
+**The site cannot check the list; you do.**
+
+| When | Check |
+|---|---|
+| before | the list belongs to this site, is recent enough, and is undamaged: compare its checksum with the one you recorded |
+| after | `status` is `applied` and `count` is the number in your records |
+| | `invalid`, `userGone` and `standardUser` are 0 |
+| | every `unknownSubject` is explained by a person who joined after the backup |
+
+The command ends with exit code 0 also when markers were skipped, and `info()` does not know your list. When a number
+does not add up, apply the doubtful markers one by one, and keep the site closed until all are explained.
+
+## Requests of a person
+
+The company answers for its site's data, so a request goes to the company, and the operator carries out what it decides.
+The site exports or erases nobody by itself.
+
+- **`/sopho/privacy`**: a signed-in person asks for a copy, a correction or the deletion of their data, or something
+  else, with a message of up to 2000 characters. It is mailed to every enabled Moderator except the sender, with the
+  person's name, address and subject, and `Reply-To` the person. Five a day per user, not per IP address.
+- Without a Moderator, and for a guest, the page shows the company's contact from LMS Settings (`contact_us_email`,
+  `contact_us_url`). A guest has to sign in, so nobody can ask in another person's name.
+- **The framework's own self-service is closed.** Neither `Personal Data Download Request` nor `Personal Data Deletion
+  Request` can be made by anyone. Their pages (`/request-data`, `/request-for-account-deletion`) lead to
+  `/sopho/privacy`, their web forms are unpublished, `show_account_deletion_link` and `auto_account_deletion` are 0.
+  The confirmation link of an older request confirms nothing.
+- The forms are unpublished because a published one told guests whether an address has an account.
+
+`check()` reports a switch that is on again, a published form, a missing hook, and an old request of the framework
+that still waits: the company has to answer that one.
+
+## Checks
+
+`privacy.check()` runs after every migrate and for `info()` (`privacyProblems`). It reports:
+
+- a Link to User, an e-mail field, or a link to a learning doctype, in LMS's or this app's doctypes, that profile 1
+  does not classify. An LMS update that adds a doctype about learners is seen this way;
+- a learning doctype that is gone, a field of `LMS Payment` that is neither kept nor erased;
+- a user without a subject;
+- a database other than MariaDB, and `innodb_snapshot_isolation` that is on: a locking read of a row committed after the
+  transaction's snapshot then fails with error 1020;
+- the payment archive: permissions beyond its role, a shared row, a term that is none, a missing clean-up job;
+- job record terms longer than the framework's, the Monitor switched on, requests held by the Recorder;
+- the findings about [guests](site-policy.md#what-the-check-sees), [logs](site-policy.md#logs-and-deleted-documents) and
+  the framework's self-service.
+
+Doctypes of the framework and of Payments are **not** classified one by one: the general steps clear every link and
+e-mail field, and the row stays. Whether a new one is the person's own is decided by hand at an update
+(`FRAPPE_PERSONAL`).
+
+## For developers
+
+- New data about learners goes into `user_data_fields` and is classified for the profile. No user ids of external
+  systems are stored here.
+- A change of what is erased is a new entry of `PROFILES` with a digest of its own. `TestProfileDefinition` pins
+  profile 1 and is never re-pinned.
+- The "no traces" test (`tests/test_privacy.py`) erases a learner with one of everything, runs the framework's queue
+  jobs, and then searches every text column of every table, the Deleted Documents and the disk for the e-mail (plain and
+  encoded), names and user name. `TestPaymentArchive` does the same with payments.
+- After its locks an erasure reads with locking reads: the rows as committed now, not as its snapshot saw them. The
+  lock order is in [concurrency.md](concurrency.md#restriction-and-erasure).
+- A virtual field has no column and is left out; one that was made virtual later keeps its column and is cleared.

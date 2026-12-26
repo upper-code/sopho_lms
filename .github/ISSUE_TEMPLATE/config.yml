@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/upper-code/sopho_lms/security
+    about: Privately, not as an issue. See SECURITY.md.

@@ -1,0 +1,199 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-14 15:00:00.000000",
+ "description": "A paid LMS Payment of an erased person (or one the gateway took and LMS did not mark), cut to what bookkeeping needs (erase profile 1, privacy.py; docs/privacy.md): no name, address or contact, linked to the person's subject only. Read-only, seen by the Sopho Payment Archive role alone, deleted by the daily clean-up after retain_until.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "subject",
+  "payment",
+  "payment_date",
+  "payment_year",
+  "retain_until",
+  "column_break_amounts",
+  "currency",
+  "amount",
+  "original_amount",
+  "discount_amount",
+  "amount_with_gst",
+  "section_sale",
+  "payment_for_document_type",
+  "payment_for_document",
+  "payment_for_certificate",
+  "coupon",
+  "column_break_gateway",
+  "order_id",
+  "payment_id",
+  "payment_received",
+  "paid_by_gateway"
+ ],
+ "fields": [
+  {
+   "fieldname": "subject",
+   "fieldtype": "Data",
+   "label": "Subject",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1,
+   "description": "The erased person's subject (Sopho Subject, the tombstone): the pseudonymous link between their archived payments, never their name or address."
+  },
+  {
+   "fieldname": "payment",
+   "fieldtype": "Data",
+   "label": "Payment",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "description": "The LMS Payment's name (the receipt the gateway was given)."
+  },
+  {
+   "fieldname": "payment_date",
+   "fieldtype": "Datetime",
+   "label": "Payment Date",
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "When it was paid: its gateway request's completion (the request's last change), or the LMS Payment's creation when none is left (privacy.paid_at)."
+  },
+  {
+   "fieldname": "payment_year",
+   "fieldtype": "Int",
+   "label": "Payment Year",
+   "read_only": 1,
+   "description": "The bookkeeping year the term counts from: the year it was paid, or, when that is not known, the year of the payment row's last change (privacy.paid_at)."
+  },
+  {
+   "fieldname": "retain_until",
+   "fieldtype": "Date",
+   "label": "Retain Until",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1,
+   "description": "31 December of the payment's year plus the retention years (six at most; docs/privacy.md): the daily clean-up deletes the record after it."
+  },
+  {
+   "fieldname": "column_break_amounts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Data",
+   "label": "Currency",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "label": "Amount",
+   "read_only": 1,
+   "options": "currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "original_amount",
+   "fieldtype": "Currency",
+   "label": "Original Amount",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "discount_amount",
+   "fieldtype": "Currency",
+   "label": "Discount Amount",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "amount_with_gst",
+   "fieldtype": "Currency",
+   "label": "Amount with GST",
+   "read_only": 1,
+   "options": "currency"
+  },
+  {
+   "fieldname": "section_sale",
+   "fieldtype": "Section Break",
+   "label": "Sale"
+  },
+  {
+   "fieldname": "payment_for_document_type",
+   "fieldtype": "Data",
+   "label": "Payment For Document Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_for_document",
+   "fieldtype": "Data",
+   "label": "Payment For Document",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_for_certificate",
+   "fieldtype": "Check",
+   "label": "Payment For Certificate",
+   "read_only": 1
+  },
+  {
+   "fieldname": "coupon",
+   "fieldtype": "Data",
+   "label": "Coupon",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_gateway",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "order_id",
+   "fieldtype": "Data",
+   "label": "Order ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_id",
+   "fieldtype": "Data",
+   "label": "Payment ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_received",
+   "fieldtype": "Check",
+   "label": "Payment Received",
+   "read_only": 1
+  },
+  {
+   "description": "The gateway took the money (its request Authorized or Completed) and LMS did not mark the payment received: for the company to reconcile or refund.",
+   "fieldname": "paid_by_gateway",
+   "fieldtype": "Check",
+   "label": "Paid by Gateway",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sopho LMS",
+ "name": "Sopho Archived Payment",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Sopho Payment Archive",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "read_only": 1,
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

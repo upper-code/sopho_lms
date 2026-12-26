@@ -1,0 +1,27 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until 1.0 a minor version may change
+behaviour. The connector interface, the erase profiles and the capabilities of the operator's command have
+[numbers of their own](README.md#versions).
+
+## [0.1.0] - 2026-12-27
+
+The first public version, for Frappe Framework 16 and Frappe LMS 16. Connector interface 3, erase profile 1,
+capabilities `privacy.v1` and `siteOps.v1`.
+
+- Exams and other items of external tools, placed in lessons, gate the lesson's completion and the certificate. "Passed"
+  is irreversible.
+- A documented interface for connectors, the apps that open a tool and hand over its results.
+- A gradebook of a course with a CSV export, and pages for learners and authors.
+- Reissued exams, and commands that repair links and results after a restore (reissuing is off by default).
+- A pseudonymous id for every person; restriction, erasure and export of a person; an export of the whole site; a page
+  where a person asks for their data; terms for logs.
+- A strict policy for guests, requests from other sites, outgoing calls, uploads and what the site's owner may set, with
+  checks that report what an update opened. **It applies to the whole site**:
+  [what installing changes](README.md#what-installing-it-changes).
+- Rate limits that a school behind one address does not run into.
+- A command for the operator that answers in JSON.
+- Pages in English and Russian; the replaced texts of LMS in Georgian too.
+- A public page that names the running version and its source.
+
+[0.1.0]: https://github.com/upper-code/sopho_lms

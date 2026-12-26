@@ -1,0 +1,986 @@
+/* SPDX-FileCopyrightText: 2026 Egor Surov
+   SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* The app's pages under /sopho/ (page_style.py): the look of LMS's own SPA (frappe-ui) -- its
+   font, greys, 8px radii, 28px buttons, 48px header with breadcrumbs. Every rule is scoped to the
+   body class sopho-page, which only these pages get; no resource from another host. The greys of
+   small text are a step darker than LMS's (#666 on white, 5.7:1) for WCAG AA contrast. */
+
+.sopho-page {
+	--sopho-ink-9: #171717;
+	--sopho-ink-7: #383838;
+	--sopho-ink-6: #525252;
+	--sopho-ink-5: #666666;
+	--sopho-line: #ededed;
+	--sopho-line-strong: #dcdcdc;
+	--sopho-surface: #ffffff;
+	--sopho-surface-1: #f8f8f8;
+	--sopho-surface-2: #f3f3f3;
+	--sopho-surface-3: #e9e9e9;
+	--sopho-green-ink: #146c3f;
+	--sopho-green-bg: #e4faeb;
+	--sopho-red-ink: #b52a2a;
+	--sopho-red-bg: #fff0f0;
+	--sopho-amber-ink: #8a4b00;
+	--sopho-amber-bg: #fff5dc;
+	--sopho-blue-ink: #1b5fbf;
+	--sopho-blue-bg: #e8f1fd;
+	--sopho-focus: #171717;
+	--sopho-on-solid: #ffffff;
+	--sopho-amber-line: #f6dfa6;
+	--sopho-blue-line: #c9ddf8;
+	--sopho-line-hover: #c7c7c7;
+	/* A field's edge: 3:1 or more against the surface (WCAG 1.4.11), in both themes. */
+	--sopho-input-line: #8a8a8a;
+	--sopho-input-line-hover: #6e6e6e;
+	color-scheme: light;
+	background: var(--sopho-surface);
+	color: var(--sopho-ink-9);
+	font-family: "InterVariable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	font-size: 14px;
+	line-height: 1.5;
+	letter-spacing: 0.01em;
+	font-feature-settings: "cv11", "ss01";
+}
+
+/* The dark theme: the LMS SPA's choice (public/js/sopho_theme.js sets <html data-theme>), the greys
+   of frappe-ui's dark palette; text stays at AA contrast or better on these surfaces. */
+
+[data-theme="dark"] .sopho-page {
+	--sopho-ink-9: #f3f3f3;
+	--sopho-ink-7: #d6d6d6;
+	--sopho-ink-6: #bdbdbd;
+	--sopho-ink-5: #a6a6a6;
+	--sopho-line: #2e2e2e;
+	--sopho-line-strong: #424242;
+	--sopho-line-hover: #5a5a5a;
+	--sopho-input-line: #7a7a7a;
+	--sopho-input-line-hover: #9a9a9a;
+	--sopho-surface: #171717;
+	--sopho-surface-1: #1f1f1f;
+	--sopho-surface-2: #2a2a2a;
+	--sopho-surface-3: #363636;
+	--sopho-green-ink: #7ddca4;
+	--sopho-green-bg: #15361f;
+	--sopho-red-ink: #ff9a9a;
+	--sopho-red-bg: #3d1818;
+	--sopho-amber-ink: #f3c46e;
+	--sopho-amber-bg: #33260b;
+	--sopho-amber-line: #5a4312;
+	--sopho-blue-ink: #96bfff;
+	--sopho-blue-bg: #14264a;
+	--sopho-blue-line: #23406f;
+	--sopho-focus: #f3f3f3;
+	--sopho-on-solid: #171717;
+	color-scheme: dark;
+}
+
+.sopho-page .sopho,
+.sopho-page .sopho *,
+.sopho-page .sopho *::before,
+.sopho-page .sopho *::after {
+	box-sizing: border-box;
+}
+
+/* Links and focus */
+
+.sopho-page .sopho a {
+	color: var(--sopho-ink-9);
+	text-decoration: underline;
+	text-decoration-color: var(--sopho-line-strong);
+	text-underline-offset: 3px;
+}
+
+.sopho-page .sopho a:hover {
+	text-decoration-color: var(--sopho-ink-9);
+}
+
+.sopho-page a:focus-visible,
+.sopho-page button:focus-visible,
+.sopho-page input:focus-visible,
+.sopho-page select:focus-visible,
+.sopho-page textarea:focus-visible,
+.sopho-page [tabindex]:focus-visible {
+	outline: 2px solid var(--sopho-focus);
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+/* The header: LMS's 48px bar with breadcrumbs */
+
+.sopho-page .sopho-topbar {
+	position: sticky;
+	top: 0;
+	z-index: 5;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 48px;
+	padding: 6px 20px;
+	background: var(--sopho-surface);
+	border-bottom: 1px solid var(--sopho-line);
+}
+
+.sopho-page .sopho-crumbs {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.sopho-page .sopho-crumbs ol {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 14px;
+}
+
+.sopho-page .sopho-crumbs li {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	color: var(--sopho-ink-5);
+}
+
+.sopho-page .sopho-crumbs li + li::before {
+	content: "/";
+	padding: 0 6px;
+	color: var(--sopho-ink-5);
+}
+
+.sopho-page .sopho-crumbs a {
+	color: var(--sopho-ink-5);
+	text-decoration: none;
+	border-radius: 6px;
+	padding: 2px 2px;
+}
+
+.sopho-page .sopho-crumbs a:hover {
+	color: var(--sopho-ink-9);
+	background: var(--sopho-surface-2);
+}
+
+.sopho-page .sopho-crumbs [aria-current="page"] {
+	color: var(--sopho-ink-9);
+	font-weight: 500;
+}
+
+/* The page */
+
+.sopho-page .sopho-main {
+	max-width: 1200px;
+	margin: 0 auto;
+	padding: 24px 20px 48px;
+}
+
+.sopho-page .sopho-foot {
+	max-width: 1200px;
+	margin: 0 auto;
+	padding: 0 20px 24px;
+	font-size: 13px;
+}
+
+.sopho-page .sopho-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px 16px;
+	margin-bottom: 16px;
+}
+
+.sopho-page .sopho-title {
+	margin: 0;
+	font-size: 20px;
+	font-weight: 600;
+	line-height: 1.35;
+	letter-spacing: 0.005em;
+	color: var(--sopho-ink-9);
+	overflow-wrap: anywhere;
+}
+
+.sopho-page .sopho-subtitle {
+	margin: 4px 0 0;
+	color: var(--sopho-ink-6);
+	overflow-wrap: anywhere;
+}
+
+.sopho-page .sopho-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.sopho-page .sopho-lead {
+	margin: 0 0 16px;
+	color: var(--sopho-ink-7);
+}
+
+.sopho-page .sopho h2,
+.sopho-page .sopho-section-title {
+	margin: 32px 0 12px;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.4;
+	color: var(--sopho-ink-9);
+}
+
+.sopho-page .sopho h3 {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.4;
+	color: var(--sopho-ink-9);
+}
+
+.sopho-page .sopho p {
+	margin: 0 0 12px;
+}
+
+.sopho-page .sopho small,
+.sopho-page .sopho-hint,
+.sopho-page .sopho-muted {
+	font-size: 13px;
+	color: var(--sopho-ink-5);
+}
+
+.sopho-page .sopho code {
+	padding: 1px 6px;
+	font-size: 12px;
+	color: var(--sopho-ink-7);
+	background: var(--sopho-surface-2);
+	border-radius: 6px;
+	overflow-wrap: anywhere;
+}
+
+/* Buttons: LMS's 28px buttons -- grey (subtle) and dark (solid) */
+
+.sopho-page .sopho-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 28px;
+	padding: 4px 10px;
+	font: inherit;
+	font-size: 14px;
+	font-weight: 420;
+	line-height: 1.3;
+	color: var(--sopho-ink-9);
+	text-align: center;
+	text-decoration: none;
+	white-space: normal;
+	background: var(--sopho-surface-2);
+	border: 1px solid transparent;
+	border-radius: 8px;
+	cursor: pointer;
+	transition: background-color 0.1s ease;
+}
+
+.sopho-page .sopho a.sopho-btn {
+	color: var(--sopho-ink-9);
+	text-decoration: none;
+}
+
+.sopho-page .sopho-btn:hover {
+	background: var(--sopho-surface-3);
+}
+
+.sopho-page .sopho-btn-solid,
+.sopho-page .sopho a.sopho-btn-solid {
+	color: var(--sopho-on-solid);
+	background: var(--sopho-ink-9);
+}
+
+.sopho-page .sopho-btn-solid:hover {
+	background: var(--sopho-ink-7);
+}
+
+.sopho-page .sopho-btn[disabled],
+.sopho-page .sopho-btn[aria-disabled="true"] {
+	color: var(--sopho-ink-5);
+	background: var(--sopho-surface-2);
+	cursor: not-allowed;
+}
+
+.sopho-page .sopho-btn-small {
+	min-height: 26px;
+	padding: 2px 8px;
+	font-size: 13px;
+}
+
+/* Pills: a state's word -- the colour only repeats it */
+
+.sopho-page .sopho-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+	padding: 1px 8px;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 18px;
+	overflow-wrap: anywhere;
+	border-radius: 10px;
+	color: var(--sopho-ink-7);
+	background: var(--sopho-surface-2);
+}
+
+.sopho-page .sopho-pill-green {
+	color: var(--sopho-green-ink);
+	background: var(--sopho-green-bg);
+}
+
+.sopho-page .sopho-pill-red {
+	color: var(--sopho-red-ink);
+	background: var(--sopho-red-bg);
+}
+
+.sopho-page .sopho-pill-amber {
+	color: var(--sopho-amber-ink);
+	background: var(--sopho-amber-bg);
+}
+
+.sopho-page .sopho-pill-blue {
+	color: var(--sopho-blue-ink);
+	background: var(--sopho-blue-bg);
+}
+
+/* Notes and empty states */
+
+.sopho-page .sopho-note {
+	margin: 0 0 12px;
+	padding: 10px 12px;
+	color: var(--sopho-ink-7);
+	background: var(--sopho-surface-1);
+	border: 1px solid var(--sopho-line);
+	border-radius: 8px;
+}
+
+.sopho-page .sopho-note-amber {
+	color: var(--sopho-amber-ink);
+	background: var(--sopho-amber-bg);
+	border-color: var(--sopho-amber-line);
+}
+
+.sopho-page .sopho-note-blue {
+	color: var(--sopho-blue-ink);
+	background: var(--sopho-blue-bg);
+	border-color: var(--sopho-blue-line);
+}
+
+.sopho-page .sopho-empty {
+	margin: 16px 0;
+	padding: 32px 20px;
+	text-align: center;
+	background: var(--sopho-surface);
+	border: 1px dashed var(--sopho-line-strong);
+	border-radius: 10px;
+}
+
+.sopho-page .sopho .sopho-empty-title {
+	margin: 0 0 4px;
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--sopho-ink-9);
+}
+
+.sopho-page .sopho .sopho-empty-hint {
+	max-width: 560px;
+	margin: 0 auto 12px;
+	color: var(--sopho-ink-6);
+}
+
+.sopho-page .sopho-empty p:last-child {
+	margin-bottom: 0;
+}
+
+/* Lists of courses */
+
+.sopho-page .sopho-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border: 1px solid var(--sopho-line);
+	border-radius: 10px;
+	overflow: hidden;
+}
+
+.sopho-page .sopho-list-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px 16px;
+	padding: 12px 16px;
+	border-top: 1px solid var(--sopho-line);
+}
+
+.sopho-page .sopho-list-row:first-child {
+	border-top: 0;
+}
+
+.sopho-page .sopho-list-row:hover {
+	background: var(--sopho-surface-1);
+}
+
+.sopho-page .sopho a.sopho-list-main {
+	font-weight: 500;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+.sopho-page .sopho a.sopho-list-main:hover {
+	text-decoration: underline;
+}
+
+.sopho-page .sopho a.sopho-list-side {
+	font-size: 13px;
+	color: var(--sopho-ink-6);
+}
+
+/* Forms */
+
+.sopho-page .sopho-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: 12px 24px;
+	margin-bottom: 16px;
+	padding: 12px;
+	background: var(--sopho-surface-1);
+	border: 1px solid var(--sopho-line);
+	border-radius: 10px;
+}
+
+.sopho-page .sopho-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px 12px;
+	margin: 0;
+	flex: 1 1 520px;
+}
+
+.sopho-page .sopho-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 140px;
+}
+
+.sopho-page .sopho-field-grow {
+	flex: 1 1 200px;
+}
+
+.sopho-page .sopho-field-gap {
+	margin-top: 12px;
+}
+
+.sopho-page .sopho-field-button {
+	min-width: 0;
+}
+
+.sopho-page .sopho-field-button .sopho-btn {
+	min-height: 32px;
+}
+
+.sopho-page .sopho label {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--sopho-ink-7);
+}
+
+.sopho-page .sopho-input {
+	width: 100%;
+	height: 32px;
+	margin: 0;
+	padding: 4px 8px;
+	font: inherit;
+	font-size: 14px;
+	color: var(--sopho-ink-9);
+	background: var(--sopho-surface);
+	border: 1px solid var(--sopho-input-line);
+	border-radius: 8px;
+}
+
+.sopho-page .sopho-input:hover {
+	border-color: var(--sopho-input-line-hover);
+}
+
+.sopho-page textarea.sopho-input {
+	height: auto;
+	min-height: 120px;
+	resize: vertical;
+}
+
+.sopho-page .sopho-check {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 32px;
+	font-weight: 420;
+}
+
+.sopho-page .sopho-check input {
+	width: 16px;
+	height: 16px;
+	margin: 0;
+	accent-color: var(--sopho-ink-9);
+}
+
+.sopho-page .sopho-csv {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	max-width: 320px;
+	margin: 0;
+}
+
+.sopho-page .sopho-error {
+	font-size: 13px;
+	color: var(--sopho-red-ink);
+}
+
+/* Tables: LMS's list look -- light header, hairlines; scrolled sideways in their frame, the
+   first column kept in place */
+
+.sopho-page .sopho-legend {
+	font-size: 13px;
+	color: var(--sopho-ink-5);
+}
+
+.sopho-page .sopho-table-frame {
+	position: relative;
+	max-width: 100%;
+	overflow-x: auto;
+	border: 1px solid var(--sopho-line);
+	border-radius: 10px;
+	background: var(--sopho-surface);
+}
+
+.sopho-page .sopho-table {
+	width: 100%;
+	margin: 0;
+	border-collapse: separate;
+	border-spacing: 0;
+	font-size: 14px;
+}
+
+.sopho-page .sopho-table th,
+.sopho-page .sopho-table td {
+	padding: 10px 12px;
+	text-align: left;
+	vertical-align: top;
+	border-bottom: 1px solid var(--sopho-line);
+	background: var(--sopho-surface);
+}
+
+.sopho-page .sopho-table thead th {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--sopho-ink-6);
+	background: var(--sopho-surface-1);
+	vertical-align: bottom;
+}
+
+.sopho-page .sopho-table tbody tr:last-child > * {
+	border-bottom: 0;
+}
+
+.sopho-page .sopho-table tbody th {
+	font-weight: 420;
+}
+
+.sopho-page .sopho-table .sopho-num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.sopho-page .sopho-gradebook th,
+.sopho-page .sopho-gradebook td {
+	min-width: 150px;
+}
+
+.sopho-page .sopho-gradebook .sopho-num,
+.sopho-page .sopho-gradebook thead th:last-child,
+.sopho-page .sopho-gradebook tbody td:last-child {
+	min-width: 96px;
+}
+
+.sopho-page .sopho-table .sopho-sticky {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	min-width: 200px;
+	max-width: 260px;
+	border-right: 1px solid var(--sopho-line);
+}
+
+.sopho-page .sopho-table thead .sopho-sticky {
+	z-index: 2;
+}
+
+.sopho-page .sopho-learner {
+	display: block;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.sopho-page .sopho .sopho-email {
+	display: block;
+	margin-bottom: 2px;
+	overflow-wrap: anywhere;
+}
+
+.sopho-page .sopho-table .sopho-pill {
+	margin: 2px 4px 2px 0;
+}
+
+.sopho-page .sopho-col-title {
+	display: block;
+	font-weight: 600;
+	color: var(--sopho-ink-9);
+}
+
+.sopho-page .sopho .sopho-col-note {
+	display: block;
+	font-weight: 420;
+	font-size: 12px;
+}
+
+.sopho-page .sopho-score {
+	display: block;
+	font-size: 15px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--sopho-ink-9);
+}
+
+.sopho-page .sopho-noscore {
+	font-style: italic;
+	font-weight: 500;
+	color: var(--sopho-ink-7);
+}
+
+.sopho-page .sopho-score small {
+	font-weight: 420;
+}
+
+.sopho-page .sopho .sopho-cell-details {
+	display: block;
+	margin-top: 2px;
+	font-size: 12px;
+	line-height: 1.45;
+}
+
+.sopho-page .sopho-dash {
+	color: var(--sopho-ink-5);
+}
+
+.sopho-page .sopho-row-muted > * {
+	background: var(--sopho-surface-1);
+}
+
+.sopho-page .sopho-pager {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 16px;
+}
+
+.sopho-page .sopho-pager form {
+	margin: 0;
+}
+
+/* Cards: a course page's lessons, an exam's status */
+
+/* An anchor the page is opened at (#lesson-…, #placement-…: the connector's way back, a save)
+   stays below the sticky header. */
+.sopho-page [data-sopho="lesson"],
+.sopho-page [data-sopho="placement"] {
+	scroll-margin-top: 72px;
+}
+
+.sopho-page .sopho-chapter + .sopho-chapter {
+	margin-top: 8px;
+}
+
+.sopho-page .sopho-card {
+	margin: 0 0 12px;
+	padding: 16px;
+	background: var(--sopho-surface);
+	border: 1px solid var(--sopho-line);
+	border-radius: 10px;
+}
+
+.sopho-page .sopho-card-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px 16px;
+	margin-bottom: 8px;
+}
+
+.sopho-page .sopho-number {
+	color: var(--sopho-ink-5);
+	font-variant-numeric: tabular-nums;
+}
+
+.sopho-page .sopho-items {
+	margin: 0 0 12px;
+	padding: 0;
+	list-style: none;
+}
+
+.sopho-page .sopho-item {
+	padding: 12px 0;
+	border-top: 1px solid var(--sopho-line);
+}
+
+.sopho-page .sopho-item-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+}
+
+.sopho-page .sopho-item-title {
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.sopho-page .sopho-item-meta {
+	margin-top: 4px;
+}
+
+.sopho-page .sopho-manage {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px 16px;
+	margin: 10px 0 0;
+	padding: 10px 12px;
+	background: var(--sopho-surface-1);
+	border-radius: 8px;
+}
+
+.sopho-page .sopho-manage .sopho-field {
+	min-width: 0;
+}
+
+.sopho-page .sopho-manage .sopho-input {
+	width: auto;
+	min-width: 110px;
+}
+
+.sopho-page .sopho-manage .sopho-btn {
+	min-height: 32px;
+}
+
+.sopho-page .sopho-manage .sopho-error {
+	flex-basis: 100%;
+}
+
+.sopho-page .sopho-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 8px 0 0;
+}
+
+.sopho-page .sopho-facts {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 6px 16px;
+	margin: 12px 0 0;
+}
+
+.sopho-page .sopho-facts dt {
+	font-weight: 420;
+	color: var(--sopho-ink-5);
+}
+
+.sopho-page .sopho-facts dd {
+	margin: 0;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
+
+.sopho-page .sopho-prose {
+	max-width: 680px;
+}
+
+/* Frappe's error and refusal pages answered for these paths (message.html): LMS's empty-state
+   look in place of the grey card. */
+
+body.sopho-page {
+	background: var(--sopho-surface);
+}
+
+.sopho-page .error-page {
+	color: var(--sopho-ink-7);
+}
+
+.sopho-page .error-page .page-card-head {
+	font-size: 18px;
+	font-weight: 600;
+	color: var(--sopho-ink-9);
+	border-bottom: 0;
+}
+
+.sopho-page .error-page .details p {
+	font-size: 14px;
+	color: var(--sopho-ink-7);
+}
+
+.sopho-page .error-page .btn {
+	min-height: 28px;
+	padding: 4px 10px;
+	font-size: 14px;
+	color: var(--sopho-ink-9);
+	background: var(--sopho-surface-2);
+	border: 0;
+	border-radius: 8px;
+	box-shadow: none;
+}
+
+.sopho-page .error-page .btn-block {
+	display: inline-flex;
+	align-items: center;
+	width: auto;
+}
+
+.sopho-page .error-page .details {
+	text-align: center;
+	border-top: 0;
+}
+
+.sopho-page .error-page .btn:hover {
+	background: var(--sopho-surface-3);
+}
+
+/* A narrow screen (a phone, 375px): tighter edges, the toolbar's parts one under the other,
+   a narrower learner's column */
+
+/* Sticky only on a wide screen: on a narrower one long breadcrumbs may take several lines, which
+   would cover the page and an anchor it is opened at. */
+@media (max-width: 960px) {
+	.sopho-page .sopho-topbar {
+		position: static;
+	}
+}
+
+@media (max-width: 640px) {
+	.sopho-page .sopho-topbar {
+		padding: 6px 12px;
+	}
+
+	.sopho-page .sopho-main {
+		padding: 16px 12px 32px;
+	}
+
+	.sopho-page .sopho-toolbar {
+		padding: 10px;
+	}
+
+	.sopho-page .sopho-filters,
+	.sopho-page .sopho-field {
+		flex: 1 1 100%;
+		min-width: 0;
+	}
+
+	.sopho-page .sopho-field-button .sopho-btn {
+		width: 100%;
+	}
+
+	.sopho-page .sopho-csv {
+		max-width: none;
+	}
+
+	.sopho-page .sopho-table .sopho-sticky {
+		min-width: 128px;
+		max-width: 150px;
+	}
+
+	.sopho-page .sopho-gradebook th,
+	.sopho-page .sopho-gradebook td {
+		min-width: 128px;
+		padding: 8px 10px;
+	}
+
+	.sopho-page .sopho-card {
+		padding: 12px;
+	}
+
+	.sopho-page .sopho-manage .sopho-field,
+	.sopho-page .sopho-manage .sopho-input {
+		flex: 1 1 100%;
+		width: 100%;
+	}
+
+	/* A table of few columns (results) as one card a row: each cell under its column's name. */
+	.sopho-page .sopho-stack thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+	}
+
+	.sopho-page .sopho-stack,
+	.sopho-page .sopho-stack tbody,
+	.sopho-page .sopho-stack tr {
+		display: block;
+		width: 100%;
+	}
+
+	.sopho-page .sopho-stack tr {
+		padding: 8px 0;
+		border-bottom: 1px solid var(--sopho-line);
+	}
+
+	.sopho-page .sopho-stack tbody tr:last-child {
+		border-bottom: 0;
+	}
+
+	.sopho-page .sopho-table.sopho-stack td {
+		position: relative;
+		display: block;
+		width: 100%;
+		min-height: 28px;
+		padding: 4px 12px 4px calc(40% + 12px);
+		text-align: left;
+		white-space: normal;
+		border-bottom: 0;
+	}
+
+	.sopho-page .sopho-stack td::before {
+		content: attr(data-label);
+		position: absolute;
+		top: 5px;
+		left: 12px;
+		width: calc(40% - 12px);
+		font-size: 13px;
+		color: var(--sopho-ink-5);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sopho-page .sopho-btn {
+		transition: none;
+	}
+}

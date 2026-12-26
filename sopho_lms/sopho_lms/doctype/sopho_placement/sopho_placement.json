@@ -1,0 +1,277 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-04 01:30:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "lesson",
+  "course",
+  "column_break_rule",
+  "required",
+  "active",
+  "completion_rule",
+  "pass_percent",
+  "score_maximum",
+  "section_break_reissue",
+  "reissue_state",
+  "reissue_group",
+  "replaces",
+  "column_break_reissue",
+  "replaced_by",
+  "replaced_at",
+  "lost_at",
+  "lost_reason",
+  "lost_note",
+  "section_break_rejudge",
+  "rejudge_status",
+  "rejudge_generation",
+  "column_break_rejudge",
+  "rejudge_checked",
+  "rejudge_passed",
+  "rejudge_cursor",
+  "rejudge_updated"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "lesson",
+   "fieldtype": "Link",
+   "label": "Lesson",
+   "options": "Course Lesson",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "description": "The lesson whose content links to /sopho/p/<this placement>. Cleared, and the placement deactivated, when the lesson is deleted."
+  },
+  {
+   "fieldname": "course",
+   "fieldtype": "Data",
+   "label": "Course",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "description": "The lesson's course, set on save. Text, not a link, so deleting a course is not blocked: a renamed course's placements follow it, a deleted course's are given a label that names no course (placements.deleted_course_label)."
+  },
+  {
+   "fieldname": "column_break_rule",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "required",
+   "fieldtype": "Check",
+   "label": "Required for lesson completion",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "label": "Active",
+   "default": "1"
+  },
+  {
+   "fieldname": "completion_rule",
+   "fieldtype": "Select",
+   "label": "Completion Rule",
+   "options": "Passed\nAttempted",
+   "default": "Passed",
+   "description": "Passed: a graded, finished score at or above the pass percentage. Attempted: any graded, finished score."
+  },
+  {
+   "fieldname": "pass_percent",
+   "fieldtype": "Percent",
+   "label": "Pass Percentage",
+   "default": "60",
+   "depends_on": "eval:doc.completion_rule=='Passed'"
+  },
+  {
+   "fieldname": "score_maximum",
+   "fieldtype": "Float",
+   "label": "Score Maximum",
+   "read_only": 1,
+   "description": "Reserved: the maximum score of the connector's grade column for this placement."
+  },
+  {
+   "fieldname": "section_break_reissue",
+   "fieldtype": "Section Break",
+   "label": "Reissue",
+   "collapsible": 1,
+   "description": "Written only by the reissue operations (sopho_lms/reissue.py): an exam reissued as a new placement of the same lesson, confirmed by the tool. A form never changes these fields."
+  },
+  {
+   "fieldname": "reissue_state",
+   "fieldtype": "Select",
+   "label": "Reissue state",
+   "options": "\nPending\nUnconfirmed\nCancelled",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Empty: a current or an earlier (replaced) issue. Pending: a reissue the tool has not confirmed yet. Unconfirmed: another reissue of the same exam was confirmed. Cancelled: cancelled by an author before the tool confirmed it."
+  },
+  {
+   "fieldname": "reissue_group",
+   "fieldtype": "Data",
+   "label": "Reissue group",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1,
+   "description": "The first placement of the exam's issues; empty for a placement never reissued."
+  },
+  {
+   "fieldname": "replaces",
+   "fieldtype": "Data",
+   "label": "Replaces",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_reissue",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "replaced_by",
+   "fieldtype": "Data",
+   "label": "Replaced by",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "replaced_at",
+   "fieldtype": "Datetime",
+   "label": "Replaced at",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "lost_at",
+   "fieldtype": "Datetime",
+   "label": "Marked lost at",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "An operator marked the placement lost at the tool after a restore (Lost because): lost_at_tool -- the tool no longer has it and it launches no one; successor_lost -- the tool replaced it with an issue this site lost, and the tool still decides who launches it. Either way it keeps the requirement and its passes, and its author places the exam anew as the next issue."
+  },
+  {
+   "fieldname": "lost_reason",
+   "fieldtype": "Select",
+   "label": "Lost because",
+   "options": "\nlost_at_tool\nsuccessor_lost",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "lost_note",
+   "fieldtype": "Data",
+   "label": "Lost note",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "section_break_rejudge",
+   "fieldtype": "Section Break",
+   "label": "Re-judging after a lower pass mark",
+   "collapsible": 1,
+   "description": "When the rule is loosened, the results already received are judged again in the background, in chunks; a pass is never taken back. The counts are progress figures: a run that was interrupted may count fewer than it did."
+  },
+  {
+   "fieldname": "rejudge_status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "\nQueued\nRunning\nDone\nFailed",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "rejudge_generation",
+   "fieldtype": "Int",
+   "label": "Generation",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "column_break_rejudge",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "rejudge_checked",
+   "fieldtype": "Int",
+   "label": "Results checked",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "rejudge_passed",
+   "fieldtype": "Int",
+   "label": "Results now passed",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "rejudge_cursor",
+   "fieldtype": "Data",
+   "label": "Cursor",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "rejudge_updated",
+   "fieldtype": "Datetime",
+   "label": "Last progress",
+   "read_only": 1,
+   "no_copy": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-22 21:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sopho LMS",
+ "name": "Sopho Placement",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "Moderator",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "Course Creator",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "show_title_field_in_link": 1
+}

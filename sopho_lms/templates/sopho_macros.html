@@ -1,0 +1,24 @@
+{#- SPDX-FileCopyrightText: 2026 Egor Surov
+    SPDX-License-Identifier: AGPL-3.0-or-later -#}
+{#- The pieces of the app's pages (sopho_page.html). Every text given here may be typed by people:
+    escaped with |e here, never marked safe. -#}
+
+{#- A crumb of the header: a link, or the page itself (no URL). -#}
+{%- macro crumb(label, url=None) -%}
+<li>{% if url %}<a href="{{ url | e }}">{{ label | e }}</a>{% else %}<span aria-current="page">{{ label | e }}</span>{% endif %}</li>
+{%- endmacro -%}
+
+{#- A state as a word in a pill -- the word carries it, the colour only repeats it. kind: green,
+    red, amber, blue, gray. -#}
+{%- macro pill(label, kind="gray") -%}
+<span class="sopho-pill sopho-pill-{{ kind }}">{{ label | e }}</span>
+{%- endmacro -%}
+
+{#- An empty state: what is (not) there and what to do about it, with an optional way to do it. -#}
+{%- macro empty(title, hint=None, url=None, label=None, marker=None) -%}
+<div class="sopho-empty"{% if marker %} data-sopho="{{ marker | e }}"{% endif %}>
+	<p class="sopho-empty-title">{{ title | e }}</p>
+	{% if hint %}<p class="sopho-empty-hint">{{ hint | e }}</p>{% endif %}
+	{% if url and label %}<p><a class="sopho-btn" href="{{ url | e }}">{{ label | e }}</a></p>{% endif %}
+</div>
+{%- endmacro -%}
