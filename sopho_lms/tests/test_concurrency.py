@@ -1731,6 +1731,9 @@ class TestErasedFiles(NoNetwork, IntegrationTestCase):
 		thread.join(TIMEOUT)
 		self.assertEqual(errors, [])
 		self.assertFalse(erased_files._is_given(copy, path))
+		# Also a copy by the address alone, which has no hash.
+		copy.content_hash = None
+		self.assertFalse(erased_files._is_given(copy, path))
 		frappe.db.rollback()
 
 	def test_a_real_upload_whose_file_went_before_the_hooks_look(self):

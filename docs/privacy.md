@@ -158,7 +158,7 @@ made with mode 0700).
 | `links` | symbolic links; never followed |
 | `special` | sockets, pipes, devices |
 | `vanished` | files the open site removed since the export began; also a `files` folder that the site does not have. Close the site to rule the first out |
-| `missing` | files that a `File` row names in `file_url` and the disk does not have, for example beside a database restored without its files. A file that several rows name counts once. One behind a link is under `links`, one removed meanwhile under `vanished`; addresses of other sites and of the apps' own assets do not count |
+| `missing` | files that a `File` row names in `file_url` and the disk does not have, for example beside a database restored without its files. A file that several rows name counts once. One behind a link is under `links`, one removed meanwhile under `vanished`; addresses of other sites and of the apps' own assets do not count. Also a row whose address an erasure rewrote while the file kept its name ([what an erasure leaves](#what-an-erasure-leaves)) |
 | `changed` | files written to while they were copied. They are in the export, perhaps cut off |
 | `unclear` | files under the address of an erased one, or moved aside for deletion, of which it is not certain whose they are ([files on disk](#files-on-disk)). `sweep_orphan_files` on the closed site settles it for those directly in a `files` folder; one in a folder below you delete by hand |
 | `erased` | files of erased people that [wait for their deletion](#files-on-disk); left out on purpose, so they do not count against `complete` |
@@ -314,6 +314,14 @@ own row is there. Both sides therefore look twice:
   whether it is the same. If it has gone, the upload's content is written again; if the name is another upload's by then,
   under a new name. A copied attachment, which has no content, is refused.
 
+The hooks take part in an insert only; an edit of a `File` is the framework's alone.
+
+A copy made by the address alone, without a hash (LMS's contact form attaches a picture so), is told by the row the
+address came from: it is refused when that row goes before the copy's own is there, and when no row names what has the
+address. When another upload's row has the address by the time the copy is inserted, nothing tells the two apart: the
+copy is attached to what the address names, as by the framework alone, which refuses another's private file to a user
+who may not read it.
+
 A new file is not read for this. Where the upload took over the address of an existing one, its content is compared once.
 A different content alone proves nothing: the framework reads some texts and pictures otherwise than they lie on the disk.
 Then the hook asks whether the `File` row the address came from is still there.
@@ -357,7 +365,9 @@ By design:
 - other people's text that names them by anything but the e-mail address;
 - the **contents of files**, except LMS's course exports: a CSV, a PDF, an attachment of somebody else's row;
 - the name on disk of a kept file that contains their address. The URL in the database is rewritten; the file stays
-  reachable under the old name, if public, until `sweep_orphan_files`;
+  reachable under the old name, if public, until `sweep_orphan_files`. `export_company` copies it and counts its row
+  under `missing`. To keep it, before the sweep, which takes it for an orphan, give the file in its folder the name the
+  row's `file_url` now has (with `erased-subject`; never over another file: then take a free name and correct the row);
 - `zeb@x.com` inside a longer valid address, such as `report-zeb@x.com` or `zeb@x.com.pdf`. An encoded address after
   an encoded delimiter (`mailto%3Azeb%40x.com`) goes;
 - the tombstone, the archived payments, and an address other people's payments use, without the person;

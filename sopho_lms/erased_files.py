@@ -31,8 +31,8 @@ recorded all the same (the mark LINK, which no file fits): counted until the ope
 
 The address may name a person. It is in base64, because the erasure's steps through every text column
 would otherwise rewrite it; no role reads the doctype, `privacy.export_company` leaves it out, and
-no log of the site, report or answer holds an address: an error is logged by its class and code alone
-(privacy.error_code). The operator's command prints its traceback, with the path, to stderr."""
+no log of the site, report or answer holds an address: an error is logged by its class and code
+(privacy.error_code), without its text. The operator's command prints its traceback, with the path, to stderr."""
 
 import base64
 import contextlib
@@ -207,12 +207,14 @@ def _is_given(doc, path: str) -> bool:
 	the address yet. One it found is told by the content; that differs in good order too (a text or a picture
 	that the framework reads otherwise than it lies on the disk), so then by the row it was found with being
 	there still. By the rows' names: a locking read of the address would wait for other uploads that take it
-	over too."""
+	over too. A copied attachment without a hash (LMS attaches an editor's picture by its address alone) has
+	nothing to compare: that row decides."""
 	copied = doc.flags.copy_from_existing_file
 
 	def sources(where, value, lock=""):
 		rows = frappe.db.sql(f"select `name`, `file_url`, `content_hash` from `tabFile` where {where}{lock}", (value,))
-		return [name for name, url, digest in rows if url == doc.file_url and (not copied or digest == doc.content_hash)]
+		same = not copied or not doc.content_hash
+		return [name for name, url, digest in rows if url == doc.file_url and (same or digest == doc.content_hash)]
 
 	names = sources("`file_url` = %s", doc.file_url)
 	if not names and not copied:
@@ -226,15 +228,14 @@ def _is_given(doc, path: str) -> bool:
 
 
 def keep_uploaded_file(doc, method=None):
-	"""File, on_update: the file may also be deleted between remember_uploaded_file and the insert. If it is not
-	the one remembered any more, the content is written again."""
+	"""File, on_update of an insert: the file may also be deleted between remember_uploaded_file and the row. If it
+	is not the one remembered any more, the content is written again. An edit is left to the framework: a committed
+	row keeps its file from the deletion, and File.validate refuses one whose file is not there."""
+	if not doc.flags.in_insert:
+		return
 	with _nameless():
 		path = _path(doc.file_url) if not doc.is_folder else None
 		if not path:
-			return
-		if not doc.flags.in_insert:
-			if not doc.flags.ignore_validate and not _exists(path):
-				_refuse()
 			return
 		thumbnail = _path(doc.thumbnail_url)
 		if thumbnail and not _exists(thumbnail):

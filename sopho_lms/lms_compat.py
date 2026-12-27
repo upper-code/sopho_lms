@@ -159,7 +159,8 @@ SWALLOWS_UNIQUE_VALIDATION_ERROR = {
 }
 
 # Frappe internals: CallbackManager._functions -- results.complete_safely drops the after-commit
-# work of a completion it rolled back to a savepoint (missing, that clean-up is a no-op);
+# work of a completion it rolled back to a savepoint (missing, that clean-up is a no-op), and
+# erased_files.run_last puts its callbacks behind all others (missing, every erasure is a fault);
 # TemplatePage.add_csrf_token -- the course page's controls (missing, every save is refused). (completion.run_marks
 # commits from inside an after-commit callback; that the queue then runs each remaining callback
 # once is tested in test_results.TestCompat.)

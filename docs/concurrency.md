@@ -151,6 +151,12 @@ itself, each before the insert of its record in `Sopho Erased File`; files on di
 row, the erasure fails and nothing is committed. A merge of two users takes both `User` rows in name order, then the
 subjects.
 
+A record's mark has the file's MD5, so each file is read whole inside that transaction, with its locks held: the
+person's `User` row, the subject, the `File` rows deleted so far. Large videos make an erasure last that much longer.
+The daily `expire_archived_payments` runs under REPEATABLE READ, where the read by `thumbnail_url` (no index) keeps
+every `File` row share-locked until the commit: uploads on the site wait while an attachment of an archived payment is
+read, and one that waits longer than `innodb_lock_wait_timeout` fails. Such attachments are few and small.
+
 Deleting the recorded files (`erased_files.delete_recorded`) runs under READ COMMITTED, one transaction per file:
 
 1. the record, exclusive. The names of the records are read plainly before, so those of an erasure in progress are not

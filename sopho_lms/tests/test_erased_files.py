@@ -297,6 +297,67 @@ class TestErasedFiles(PrivacyFixtures):
 			copy()
 		self.assertNotIn(doc.file_url, str(raised.exception))
 
+	def attach(self, url, doctype, name):
+		"""As LMS attaches an editor's picture (lms.lms.utils.attach_file_to_doc): by the address alone."""
+		doc = frappe.get_doc(
+			{"doctype": "File", "file_url": url, "is_private": 1, "attached_to_doctype": doctype, "attached_to_name": name}
+		)
+		doc.flags.copy_from_existing_file = True
+		return doc.insert(ignore_permissions=True)
+
+	def test_a_copy_by_the_address_alone_is_attached(self):
+		from lms.lms.utils import attach_file_to_doc
+
+		doc, path = self.upload(content=f"picture {self.key}", private=1)
+		before = sorted(os.listdir(os.path.dirname(path)))
+		new = self.attach(doc.file_url, "LMS Course", self.course)
+		self.assertEqual((new.file_url, new.content_hash), (doc.file_url, None))
+		# A copy of such a row carries no hash either.
+		self.assertEqual(new.create_attachment_copy("User", self.author, ignore_permissions=True).file_url, doc.file_url)
+		# The contact form's own call, by the sender.
+		frappe.set_user(self.learner)
+		attach_file_to_doc(doc.file_url, "User", self.learner)
+		frappe.set_user("Administrator")
+		attached = {"file_url": doc.file_url, "attached_to_doctype": "User", "attached_to_name": self.learner}
+		self.assertTrue(frappe.db.exists("File", attached))
+		self.assertEqual((sorted(os.listdir(os.path.dirname(path))), self.read(path)), (before, f"picture {self.key}"))
+
+	def test_a_copy_by_the_address_alone_without_its_source_is_refused(self):
+		doc, path = self.upload(content=f"picture {self.key}", private=1)
+		url = doc.file_url
+		real = frappe.model.document.Document.db_insert
+
+		def insert(document, *args, **kwargs):
+			if document.doctype == "File":
+				os.rename(path, path + ".away")
+			return real(document, *args, **kwargs)
+
+		# The file goes between the hook's look and the row.
+		with patch.object(frappe.model.document.Document, "db_insert", autospec=True, side_effect=insert), self.assertRaises(OSError) as raised:
+			self.attach(url, "LMS Course", self.course)
+		self.assertNotIn(url, str(raised.exception))
+		os.rename(path + ".away", path)
+		# The source is gone and no row names what has the address now: nobody's attachment.
+		frappe.db.sql("delete from `tabFile` where `file_url` = %s", (url,))
+		with open(path, "w") as out:
+			out.write("another's")
+		with self.assertRaises(OSError) as raised:
+			self.attach(url, "LMS Course", self.course)
+		self.assertNotIn(url, str(raised.exception))
+		self.assertFalse(frappe.db.exists("File", {"file_url": url}))
+		self.assertEqual(self.read(path), "another's")
+		# Another upload has the name, with its row: its private file the framework keeps from who may not read it.
+		os.remove(path)
+		theirs = self.file(os.path.basename(path), f"another's {self.key}")
+		self.assertEqual(theirs.file_url, url)
+		frappe.db.set_value("File", theirs.name, "owner", self.author)
+		frappe.set_user(self.learner)
+		with self.assertRaises(frappe.PermissionError):
+			self.attach(url, "User", self.learner)
+		# For who may read it the address is all there is to go by: attached, as by the framework alone.
+		frappe.set_user("Administrator")
+		self.assertEqual(self.attach(url, "LMS Course", self.course).file_url, url)
+
 	def test_two_files_of_one_name_both_stay(self):
 		"""While a file that an upload took over is aside, another upload gets the free name."""
 		doc, path = self.upload()
@@ -604,7 +665,13 @@ class TestErasedFiles(PrivacyFixtures):
 				self.assertIsNone(commands._files_left(None))
 			self.assertEqual((card["erasedFiles"], card["privacyProblems"]), (None, None))
 			self.assertGreaterEqual(logged.call_count, 3)
-			self.assertTrue(all(call.kwargs["message"] == "PermissionError 13" for call in logged.call_args_list), logged.call_args_list)
+			messages = [call.kwargs["message"] for call in logged.call_args_list]
+			self.assertTrue(all(message.splitlines()[0] == "PermissionError 13" for message in messages), messages)
+			self.assertNotIn(self.email, str(logged.call_args_list))
+			# The card's parts say where they failed: frames alone, no source lines.
+			(card_log,) = [message for message in messages if "erased_files.py" in message and ", card\n" in message]
+			self.assertRegex(card_log, r"erased_files\.py:\d+, _is_on_disk\n")
+			self.assertNotIn("return ", card_log)
 			# The daily clean-up of the payment archive: the framework logs a failed job's traceback.
 			with (
 				patch.object(privacy, "_has_table", return_value=True),
@@ -643,6 +710,27 @@ class TestErasedFiles(PrivacyFixtures):
 			erased_files.delete_after_commit()
 			frappe.db.after_commit.run()
 		self.assertEqual(ran, ["queues", "jobs", "queues", "jobs", "indexes", "files"])
+
+	def test_the_deletion_is_put_behind_every_other_callback(self):
+		from frappe.utils import CallbackManager
+
+		self.assertTrue(
+			hasattr(frappe.db.after_commit, "_functions"),
+			"frappe.utils.CallbackManager has no _functions any more: erased_files.run_last, which every erasure runs, "
+			"needs another way to put a callback last (lms_compat.FRAPPE_INTERNALS)",
+		)
+		queue, ran = CallbackManager(), []
+
+		def last():
+			ran.append("last")
+
+		with patch.object(frappe.db, "after_commit", queue):
+			queue.add(lambda: ran.append("first"))
+			erased_files.run_last(last)
+			queue.add(lambda: ran.append("second"))
+			erased_files.run_last(last)
+		queue.run()
+		self.assertEqual(ran, ["first", "second", "last"])
 
 	def test_the_command_counts_after_its_commit(self):
 		def commit():
@@ -834,6 +922,46 @@ class TestUploads(PrivacyFixtures):
 						with contextlib.nullcontext() if hooks else self.without_hooks():
 							found.append(self.attached(f"{key}-{name}", content, private))
 					self.assertEqual(found[1], found[0])
+
+	def edited(self, key) -> list:
+		"""What a rename, a change to private and back and saves of a File whose file is gone come to."""
+		doc = self.file(f"{key}.txt", key, private=0)
+		seen = []
+
+		def look(step):
+			path = privacy._file_path(doc.file_url)
+			self.created_files.append(path)
+			seen.append((step, doc.file_url.replace(key, ""), doc.file_name.replace(key, ""), os.path.exists(path)))
+
+		doc = frappe.get_doc("File", doc.name)
+		doc.file_name = f"renamed-{key}.txt"
+		doc.save()
+		look("file_name")
+		doc = frappe.get_doc("File", frappe.rename_doc("File", doc.name, f"r-{key}", force=True))
+		look("name")
+		for private in (1, 0):
+			doc.is_private = private
+			doc.save()
+			look(private)
+		os.remove(privacy._file_path(doc.file_url))
+		for ignore in (False, True):
+			doc = frappe.get_doc("File", doc.name)
+			doc.flags.ignore_validate = ignore
+			try:
+				doc.save()
+				seen.append("saved")
+			except OSError:
+				seen.append("refused")
+		return seen
+
+	def test_an_edit_is_the_frameworks_alone(self):
+		"""The hooks take part in an insert only."""
+		found = []
+		for hooks in (False, True):
+			with contextlib.nullcontext() if hooks else self.without_hooks():
+				found.append(self.edited(frappe.generate_hash(length=8)))
+		self.assertEqual(found[1], found[0])
+		self.assertEqual(found[1][-2:], ["refused", "saved"])
 
 	def test_an_ordinary_upload_does_not_read_its_file_again(self):
 		content = os.urandom(3 * 1024 * 1024)

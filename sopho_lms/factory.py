@@ -14,6 +14,8 @@ evaluates --kwargs as Python, runs a failed function a second time and takes eve
 not for these.) Every answer is JSON; the privacy reports carry no personal data -- but
 export_subject's, which is the export."""
 
+import traceback
+
 import frappe
 
 
@@ -234,6 +236,9 @@ def _read(name: str, read):
 			frappe.db.rollback(save_point=savepoint)
 		except Exception:
 			pass
-		# Not the traceback, Frappe's default: it may hold the path of an erased person's file.
-		frappe.log_error(title=f"sopho_lms: the {name} check of the readiness card failed", message=privacy.error_code(error))
+		# Not the traceback, Frappe's default: its text and locals may hold the path of an erased person's
+		# file. Where it failed is code alone.
+		frames = traceback.extract_tb(error.__traceback__)
+		where = "\n".join(f"{frame.filename}:{frame.lineno}, {frame.name}" for frame in frames)
+		frappe.log_error(title=f"sopho_lms: the {name} check of the readiness card failed", message=f"{privacy.error_code(error)}\n{where}")
 		return None
