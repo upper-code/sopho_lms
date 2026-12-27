@@ -93,7 +93,7 @@ class PrivacyFixtures(NoNetwork, BaseTestUtils):
 	def delete_recorded_files(self):
 		"""What runs after the commit, in the test's own transaction."""
 		self.assertIn(erased_files.delete_recorded, frappe.db.after_commit._functions)
-		with patch.object(erased_files, "_end_transaction"), patch.object(erased_files, "SETTLE", 0):
+		with patch.object(erased_files, "_end_transaction"):
 			erased_files.delete_recorded()
 
 	def course_export(self, name, members: dict):

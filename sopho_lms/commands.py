@@ -204,7 +204,7 @@ def call(function: str, arguments: dict, commit=None, rollback=None, isolate: bo
 		# failures are logged by Frappe and never reach here.)
 		_rollback(rollback)
 		return _fault(function, error), 1
-	if "filesLeft" in answer:
+	if function in ("erase_subject", "apply_markers") and "filesLeft" in answer:
 		answer["filesLeft"] = _files_left(arguments.get("sub") if function == "erase_subject" else None)
 	return answer, 0
 

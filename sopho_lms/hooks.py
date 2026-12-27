@@ -87,6 +87,10 @@ doc_events = {
 	# is retired, a merge of a user with a subject into another is refused.
 	# Frappe's self-service personal data requests are never made here: a person's request goes to
 	# the company (privacy_requests.py, the page /sopho/privacy).
+	# An upload whose file an erasure deleted at the same moment (erased_files.py).
+	"File": {
+		"on_update": "sopho_lms.erased_files.keep_uploaded_file",
+	},
 	"Personal Data Deletion Request": {
 		"before_insert": "sopho_lms.privacy_requests.refuse_frappe_requests",
 	},

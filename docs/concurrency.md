@@ -151,15 +151,18 @@ itself, each before the insert of its record in `Sopho Erased File`; files on di
 row, the erasure fails and nothing is committed. A merge of two users takes both `User` rows in name order, then the
 subjects.
 
-Deleting the recorded files (`erased_files.delete_recorded`) is a transaction of its own under READ COMMITTED:
+Deleting the recorded files (`erased_files.delete_recorded`) runs under READ COMMITTED, one transaction per file:
 
-1. the records' names, a plain read: those of an erasure in progress are not waited for;
-2. the records, exclusive, in name order, 500 at a time. A second run waits here and finds them gone;
-3. per file: the `File` rows of its address, shared, by the index of `file_url`: an upload that has inserted its row is
-   waited for. `thumbnail_url` has no index and is read plainly. After the pause of a second the same again;
-4. the files on disk, then the records are deleted and the transaction commits.
+1. the record, exclusive. The names of the records are read plainly before, so those of an erasure in progress are not
+   waited for; a second run waits here and finds the record gone;
+2. the `File` rows of the address, shared: by the index of `file_url`, then through the table, because `thumbnail_url`
+   has no index. An upload that has inserted its row is waited for;
+3. the file is renamed; the `File` rows again; the file is deleted or gets its name back;
+4. the record is deleted.
 
-An erasure takes `File` rows, then only inserts new records, so the two make no cycle. An upload takes no record.
+An erasure takes `File` rows, then only inserts new records, so the two make no cycle. An upload takes no record: it
+inserts its row, then looks at the disk (`keep_uploaded_file`). The deletion takes the file away, then looks at the rows.
+Whichever is first, one of them sees the other; no lock covers the framework's own look at the disk before the insert.
 
 The numbering counter of an address (`tabSeries`, `privacy._series_of`) is taken before the addresses, in the order of
 an address's insert.

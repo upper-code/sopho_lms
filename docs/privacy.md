@@ -132,7 +132,7 @@ answer, and `filesLeft`: the files of erased people still on the disk, of the wh
 
 Deletes, or only counts, the files directly in the site's `public/files` and `private/files` that no File row names.
 `swept` with `dryRun`, `orphans`, `deleted`, `bytes`. Not touched: folders below them (other features keep their own
-files there), symbolic links, and the database of a DuckDB Sync. After it the site forgets the
+files there), symbolic links, the database of a DuckDB Sync, and a file that a killed deletion had renamed. After it the site forgets the
 [recorded files](#files-on-disk) that are gone.
 
 **Deleted files cannot be brought back. Run it only while the site is [closed](operations.md#suspending-a-site)**: an
@@ -150,14 +150,16 @@ made with mode 0700).
 | `invalidDirectory` | refused; nothing is written |
 | `filesFolderIsLink` | refused; nothing is written. The site's `public`, `private` or a `files` folder in them is a symbolic link, so the export would lack all files behind it. Put the folder itself in its place |
 
-`skipped` counts what the file folders hold and the export does not, without names; `complete` is `false` when one of the
-first three is above 0. **Look at `complete` before you hand the export over.** The manifest says the same.
+`skipped` counts, without names, what the export lacks of the file folders; `complete` is `false` when any of it but
+`erased` is above 0. **Look at `complete` before you hand the export over.** The manifest says the same.
 
 | In `skipped` | |
 |---|---|
 | `links` | symbolic links; never followed |
 | `special` | sockets, pipes, devices |
-| `vanished` | files the open site removed while the export ran. Close the site to rule it out |
+| `vanished` | files the open site removed since the export began; also a `files` folder that the site does not have. Close the site to rule the first out |
+| `changed` | files written to while they were copied. They are in the export, perhaps cut off |
+| `unclear` | files under the address of an erased one, or moved aside for deletion, of which it is not certain whose they are ([files on disk](#files-on-disk)). `sweep_orphan_files` on the closed site settles it |
 | `erased` | files of erased people that [wait for their deletion](#files-on-disk); left out on purpose, so they do not count against `complete` |
 
 A file or folder that cannot be read, or a full disk, is a fault (exit code 1); what was written until then is no export.
@@ -290,19 +292,31 @@ the record. What is left is completed by the next of these:
 | another file, which no `File` row names | leaves it and the record. It may be an upload in progress. Once its row is there the record goes; otherwise it is an orphan for `sweep_orphan_files` |
 | a file it cannot delete, a lock it does not get | leaves the record, counts the attempt, and writes an Error Log without the name |
 
+A file that the erasure cannot even look at (no permission on its folder) is a fault, and nothing is erased.
+
 **Uploads.** The framework stores equal contents once, so an upload may take over the erased `File`'s address before its
-own row is there. Therefore a file is first renamed to `.sopho-erased-<record>` in its folder; one second later the rows
-are read again, waiting for uncommitted ones, and a file that was taken over gets its name back. The next run finds a
-renamed file if the process dies in between.
+own row is there. Both sides therefore look twice:
+
+- the deletion renames the file to `.sopho-erased-<record>` in its folder, then reads the rows again, waiting for
+  uncommitted ones. A file that was taken over gets its name back;
+- the upload looks at the disk again after its insert (`keep_uploaded_file`, the `on_update` of `File`). If the file has
+  gone, its content is written again; if the name is another upload's by then, under a new name. A copied attachment,
+  which has no content, is refused.
+
+No file is ever replaced under its name. The next run finds a renamed file if the process dies in between. When a third
+upload took the name of a renamed file that a row may still need, both files and the record stay, and `filesLeft` counts
+it: give the renamed file a name of its own and correct the row. So `filesLeft` 0 means that the duty is done: a file
+that somebody else uploaded with the same content stays, and is theirs.
 
 **Copies of the site.** The record comes back with a database from before the deletion. Beside the files of that copy
 the file is deleted; beside newer files, one uploaded under the same name since is another file and stays, and
 `filesLeft` counts it until you run `sweep_orphan_files`. A copy tool must keep the files' times, at least in seconds
-(the framework's backup does); without them the file stays and is counted.
+(the framework's backup does; the content is compared then as well). Without them the file stays and is counted.
 
 **Privacy.** An address may name a person. It is kept in base64, because the steps above would rewrite it, and only
 until the file is gone. No role reads the table; it is in no export, search or report. `info()` gives a number and an
-age (`erasedFiles`), and `check()` reports files that could not be deleted for two days.
+age (`erasedFiles`); `check()` reports files that could not be deleted for two days, and files that old which the daily
+job does not try: it is stopped, missing or fails.
 
 A database from before this table, not migrated yet, has no records: the files are deleted once, and `filesLeft` is
 `null`. What erasures of earlier versions left on the disk is known to `sweep_orphan_files` alone.
@@ -332,8 +346,6 @@ Known windows, not closed:
   signed in, or close the site, to rule it out.
 - An entry the scheduler writes from Redis into a table the erasure has already read stays there. The window is as long
   as the erasure.
-- An upload of the same content that looked at the disk before the file was renamed, and needs more than a second from
-  there to its insert, is left with a row without a file.
 - The guarantee "no traces" is for what was committed before the erasure read it.
 - Two erasures at once of people whose addresses share a title may deadlock. One is then a fault; run it again.
 - The numbering counter of an address stays in two rare cases: one named in another language and retitled later, and a
@@ -471,7 +483,7 @@ that still waits: the company has to answer that one.
 - a database other than MariaDB, and `innodb_snapshot_isolation` that is on: a locking read of a row committed after the
   transaction's snapshot then fails with error 1020;
 - the payment archive: permissions beyond its role, a shared row, a term that is none, a missing clean-up job;
-- [erased files](#files-on-disk) that could not be deleted for two days, and access to their table given to a role or by a
+- [erased files](#files-on-disk) that could not be deleted for two days or that the daily job does not try, and access to their table given to a role or by a
   share;
 - job record terms longer than the framework's, the Monitor switched on, requests held by the Recorder;
 - the findings about [guests](site-policy.md#what-the-check-sees), [logs](site-policy.md#logs-and-deleted-documents) and

@@ -32,7 +32,7 @@
    "fieldtype": "Data",
    "label": "Mark",
    "read_only": 1,
-   "description": "The file's size and time of its last change (nanoseconds) when it was erased: another file under the same name is not deleted."
+   "description": "The file's size, time of its last change (nanoseconds) and MD5 when it was erased: another file under the same name is not deleted."
   },
   {
    "fieldname": "attempts",
@@ -45,7 +45,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-27 15:00:00.000000",
+ "modified": "2026-12-27 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Sopho LMS",
  "name": "Sopho Erased File",

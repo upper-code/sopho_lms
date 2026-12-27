@@ -75,6 +75,7 @@ Content other people own stays: courses, lessons, a batch -- an instructor's nam
 (their instructor rows deleted, `owner` rewritten), the content does not.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -962,6 +963,8 @@ def sweep_orphan_files(dry_run=False) -> dict:
 			if filename:
 				for suffix in ("", ".wal"):
 					known.add(os.path.realpath(os.path.join(private, filename + suffix)))
+	# What a killed deletion has moved aside may be somebody's again: erased_files decides, after the commit.
+	known |= erased_files.aside_paths()
 	if not dry_run:
 		erased_files.delete_after_commit()
 	found = deleted = size = 0
@@ -1003,13 +1006,24 @@ def export_company(directory) -> dict:
 		return {**report, "status": "invalidDirectory"}
 	if os.path.islink(directory) or (os.path.exists(directory) and (not os.path.isdir(directory) or os.listdir(directory))):
 		return {**report, "status": "invalidDirectory"}
-	folders = {kind: frappe.get_site_path(kind, "files") for kind in ("public", "private")}
-	if any(os.path.islink(folder) or os.path.islink(os.path.dirname(folder)) for folder in folders.values()):
+	paths = {kind: frappe.get_site_path(kind, "files") for kind in ("public", "private")}
+	if any(os.path.islink(folder) or os.path.islink(os.path.dirname(folder)) for folder in paths.values()):
 		return {**report, "status": "filesFolderIsLink"}
 	wanted = os.path.realpath(directory)
-	if any(os.path.commonpath([wanted, os.path.realpath(folder)]) == os.path.realpath(folder) for folder in folders.values()):
+	if any(os.path.commonpath([wanted, os.path.realpath(folder)]) == os.path.realpath(folder) for folder in paths.values()):
 		# The copy would find itself among the files.
 		return {**report, "status": "invalidDirectory"}
+	# Held open from here on: a folder that goes or is exchanged meanwhile is not taken for an empty one.
+	with contextlib.ExitStack() as held:
+		folders = {kind: _open_files_folder(kind, held) for kind in paths}
+		# What is there before the rows are read: a file that goes before its folder is copied is missed, too.
+		missed = {_FILES_PREFIX[kind] + name for kind, folder in folders.items() if folder is not None for name in _file_names(folder)}
+		return {**report, "status": "exported", **_export_company(directory, folders, missed)}
+
+
+def _export_company(directory: str, folders: dict, missed: set) -> dict:
+	"""Writes the export; what the report and the manifest say about it. folders: kind -> the open files
+	folder, or None for one the site does not have. missed: the addresses of the files in them."""
 	os.makedirs(os.path.join(directory, "data"), mode=0o700, exist_ok=True)
 	os.chmod(directory, 0o700)
 	counts = {}
@@ -1042,19 +1056,16 @@ def export_company(directory) -> dict:
 		json.dump([_plain(user) for user in users], out, ensure_ascii=False, indent=1, sort_keys=True)
 	counts["User"] = len(users)
 	copied = {"files": 0, "bytes": 0}
-	skipped = {"links": 0, "special": 0, "vanished": 0, "erased": 0}
+	skipped = {"links": 0, "special": 0, "vanished": 0, "changed": 0, "unclear": 0, "erased": 0}
 	awaiting = erased_files.awaiting()
 	for kind, folder in folders.items():
-		if os.path.lexists(folder):
-			# Exchanged for a link since the check: a fault, as any folder or file that cannot be read.
-			source = os.open(folder, _FOLDER_FLAGS)
-			try:
-				prefix = "/private/files/" if kind == "private" else "/files/"
-				_copy_files(source, os.path.join(directory, "files", kind), prefix, awaiting, copied, skipped)
-			finally:
-				os.close(source)
+		if folder is None:
+			skipped["vanished"] += 1
+			continue
+		_copy_files(folder, os.path.join(directory, "files", kind), _FILES_PREFIX[kind], awaiting, copied, skipped, missed)
+	skipped["vanished"] += len(missed)
 	# An erased person's file waiting for its deletion is left out on purpose: it is not the company's.
-	complete = not (skipped["links"] or skipped["special"] or skipped["vanished"])
+	complete = not any(count for what, count in skipped.items() if what != "erased")
 	content = {"doctypes": counts, **copied, "skipped": skipped, "complete": complete}
 	manifest = {"format": COMPANY_EXPORT_FORMAT, "exportedAtUtc": _utc_now(), **content}
 	if counts.get(ARCHIVE):
@@ -1069,24 +1080,50 @@ def export_company(directory) -> dict:
 		}
 	with open(os.path.join(directory, "manifest.json"), "w", encoding="utf-8") as out:
 		json.dump(manifest, out, indent=1, sort_keys=True)
-	return {**report, "status": "exported", **content}
+	return content
 
 
 _FOLDER_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_FILES_PREFIX = {"public": "/files/", "private": "/private/files/"}
 
 
-def _copy_files(source: int, target: str, prefix: str, awaiting: set, copied: dict, skipped: dict):
+def _open_files_folder(kind: str, held) -> int | None:
+	"""The site's public/files or private/files, opened without following a link and closed with held; None
+	when there is none. Anything else (a link put there meanwhile, no permission) raises."""
+	folder = None
+	try:
+		for name in (frappe.get_site_path(kind), "files"):
+			folder = os.open(name, _FOLDER_FLAGS, dir_fd=folder)
+			held.callback(os.close, folder)
+	except FileNotFoundError:
+		return None
+	return folder
+
+
+def _file_names(folder: int) -> list[str]:
+	"""The regular files below the open folder, as paths in it."""
+	names = []
+	for root, _folders, files, opened in os.fwalk(".", dir_fd=folder, follow_symlinks=False):
+		inside = "" if root == "." else f"{root[2:]}/"
+		for name in files:
+			with contextlib.suppress(FileNotFoundError):
+				if stat.S_ISREG(os.stat(name, dir_fd=opened, follow_symlinks=False).st_mode):
+					names.append(inside + name)
+	return names
+
+
+def _copy_files(source: int, target: str, prefix: str, awaiting: dict, copied: dict, skipped: dict, missed: set):
 	"""The regular files and folders below the open folder, into target (made; 0700, files 0600). Every
 	name is opened from its open folder without following a link: a link to /etc or to another site's
 	files is never followed, also one put there meanwhile. Skipped and counted: links; sockets, pipes and
 	devices (special); what the open site removed since the folder was listed (vanished); erased people's
-	files waiting for their deletion (erased: awaiting, addresses beginning with prefix). Anything else
-	that cannot be read is a fault: the export would lack it without a word."""
+	files waiting for their deletion, and those of which that is not certain (erased, unclear: awaiting,
+	addresses beginning with prefix); a file moved aside for a deletion that began since (unclear). What is
+	met here is taken out of missed. Counted too: a file written to during its copy (changed). Anything
+	else that cannot be read is a fault: the export would lack it without a word."""
 	os.makedirs(target, mode=0o700, exist_ok=True)
 	for name in sorted(os.listdir(source)):
-		if name.startswith(erased_files.ASIDE) or prefix + name in awaiting:
-			skipped["erased"] += 1
-			continue
+		missed.discard(prefix + name)
 		try:
 			mode = os.stat(name, dir_fd=source, follow_symlinks=False).st_mode
 			if stat.S_ISLNK(mode):
@@ -1095,6 +1132,10 @@ def _copy_files(source: int, target: str, prefix: str, awaiting: set, copied: di
 			if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
 				skipped["special"] += 1
 				continue
+			waits = awaiting.get(prefix + name) or ("unclear" if erased_files.is_aside(name) else None)
+			if stat.S_ISREG(mode) and waits:
+				skipped[waits] += 1
+				continue
 			# O_NONBLOCK: a pipe put in the file's place is opened without waiting for its writer.
 			found = os.open(name, _FOLDER_FLAGS if stat.S_ISDIR(mode) else os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=source)
 		except FileNotFoundError:
@@ -1102,7 +1143,7 @@ def _copy_files(source: int, target: str, prefix: str, awaiting: set, copied: di
 			continue
 		if stat.S_ISDIR(mode):
 			try:
-				_copy_files(found, os.path.join(target, name), f"{prefix}{name}/", awaiting, copied, skipped)
+				_copy_files(found, os.path.join(target, name), f"{prefix}{name}/", awaiting, copied, skipped, missed)
 			finally:
 				os.close(found)
 			continue
@@ -1114,7 +1155,11 @@ def _copy_files(source: int, target: str, prefix: str, awaiting: set, copied: di
 			path = os.path.join(target, name)
 			with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as out:
 				shutil.copyfileobj(data, out, 1024 * 1024)
-				copied["bytes"] += out.tell()
+				size = out.tell()
+			now = os.fstat(data.fileno())
+			if (size, now.st_size, now.st_mtime_ns) != (state.st_size, state.st_size, state.st_mtime_ns):
+				skipped["changed"] += 1
+			copied["bytes"] += size
 			os.utime(path, ns=(state.st_atime_ns, state.st_mtime_ns))
 			copied["files"] += 1
 
@@ -2007,16 +2052,20 @@ def _delete_file(name: str, subject: str | None = None) -> int:
 	on disk -- unless another File row names the same file (Frappe's own rule), as the rows are then
 	(erased_files.py). 1 when deleted."""
 	row = frappe.db.sql(
-		"select `file_url`, `thumbnail_url`, ifnull(`is_folder`, 0) from `tabFile` where `name` = %s for update", (name,)
+		"select `file_url`, `thumbnail_url`, ifnull(`is_folder`, 0), `content_hash` from `tabFile` where `name` = %s for update",
+		(name,),
 	)
 	if not row or row[0][2]:
 		return 0
-	urls = [url for url in row[0][:2] if url]
+	url, thumbnail, _folder, digest = row[0]
 	frappe.db.sql("delete from `tabFile` where `name` = %s", (name,))
 	if _table_exists("__global_search"):
 		frappe.db.sql("delete from `__global_search` where `doctype` = 'File' and `name` = %s", (name,))
-	for url in urls:
-		erased_files.record(url, subject)
+	# Looked at now, too: the erasure's later steps rewrite the person's address in the rows that stay.
+	if url and not erased_files._named(url):
+		erased_files.record(url, subject, digest)
+	if thumbnail and not erased_files._named(thumbnail):
+		erased_files.record(thumbnail, subject)
 	return 1
 
 
