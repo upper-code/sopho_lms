@@ -30,6 +30,7 @@ Paths in `sopho_lms/`.
 | `gradebook.py` | the gradebook and its CSV |
 | `connector.py` | **the connector interface**; a connector uses nothing else |
 | `privacy.py`, `privacy_requests.py`, `retention.py` | subjects, restriction, erasure, exports; a person's request; terms of logs |
+| `erased_files.py` | erased files still to be deleted from the disk |
 | `public_access.py`, `discussions.py`, `cross_site.py`, `ip_limits.py`, `owner_policy.py` | guests; the realtime server; requests from other sites; rate limits; what the owner may set |
 | `egress.py`, `closed_features.py` | outgoing calls; Flow, MCP and trial feedback closed |
 | `branding.py`, `source_page.py`, `page_style.py`, `www/sopho/`, `templates/`, `public/`, `translations/` | names; the source page; the look and the pages; texts |

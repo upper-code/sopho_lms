@@ -4,6 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Unt
 behaviour. The connector interface, the erase profiles and the capabilities of the operator's command have
 [numbers of their own](README.md#versions).
 
+## [Unreleased]
+
+- An erased person's files are recorded until they are deleted from the disk. A run that was killed or could not delete
+  one is completed by a repeat of the erasure, by `apply_markers`, `sweep_orphan_files` or a new daily job; an upload that
+  has taken the name since is never deleted. `erase_subject` and `apply_markers` answer `filesLeft`, `info()` has
+  `erasedFiles`. Needs a migrate.
+- `export_company` says what it did not copy (`skipped`, `complete`, in the manifest too) and refuses a site whose files
+  folder is a symbolic link (`filesFolderIsLink`). A file removed while it runs no longer fails it.
+- Erasing no longer deletes the target of a symbolic link inside the files folders.
+
 ## [0.1.0] - 2026-12-27
 
 The first public version, for Frappe Framework 16 and Frappe LMS 16. Connector interface 3, erase profile 1,

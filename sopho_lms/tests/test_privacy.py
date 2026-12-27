@@ -20,7 +20,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from lms.lms.test_helpers import BaseTestUtils
 
-from sopho_lms import commands, connector, factory, privacy, public_access, retention
+from sopho_lms import commands, connector, erased_files, factory, privacy, public_access, retention
 from sopho_lms.tests.network import NoNetwork
 
 MONITOR_ON = (
@@ -52,7 +52,7 @@ class PrivacyFixtures(NoNetwork, BaseTestUtils):
 	def tearDown(self):
 		frappe.db.after_commit.reset()
 		for path in self.created_files:
-			if os.path.exists(path):
+			if os.path.lexists(path):
 				os.remove(path)
 		super().tearDown()
 
@@ -89,6 +89,12 @@ class PrivacyFixtures(NoNetwork, BaseTestUtils):
 		).insert(ignore_permissions=True)
 		self.created_files.append(privacy._file_path(doc.file_url))
 		return doc
+
+	def delete_recorded_files(self):
+		"""What runs after the commit, in the test's own transaction."""
+		self.assertIn(erased_files.delete_recorded, frappe.db.after_commit._functions)
+		with patch.object(erased_files, "_end_transaction"), patch.object(erased_files, "SETTLE", 0):
+			erased_files.delete_recorded()
 
 	def course_export(self, name, members: dict):
 		"""A ZIP as LMS's course export keeps it: a private File attached to nothing."""
@@ -311,9 +317,7 @@ class TestErasure(PrivacyFixtures):
 		# Their Notification Settings went raw: no Deleted Document of anything of theirs.
 		self.assertFalse(frappe.db.exists("Deleted Document", {"deleted_name": ("in", (self.learner, privacy.ERASED))}))
 		# The files on disk go after the commit (bench execute commits): their callbacks.
-		for callback in list(frappe.db.after_commit._functions):
-			if getattr(callback, "__qualname__", "").startswith("_delete_file"):
-				callback()
+		self.delete_recorded_files()
 		self.assertFalse(any(os.path.exists(path) for path in paths))
 		for doctype in ("LMS Enrollment", "LMS Course Progress", "LMS Certificate", "Sopho External Result", "LMS Course Review"):
 			self.assertFalse(frappe.db.exists(doctype, {"member" if doctype != "LMS Course Review" else "owner": ("in", (self.learner, privacy.ERASED))}), doctype)
@@ -581,6 +585,8 @@ class TestMarkersAndExports(PrivacyFixtures):
 				self.assertEqual(json.load(data)["format"], privacy.COMPANY_EXPORT_FORMAT)
 			# A symbolic link in the files folders is neither followed nor copied.
 			self.assertFalse(os.path.lexists(os.path.join(target, "files", "private", f"link-{self.key}")))
+			self.assertGreaterEqual(report["skipped"]["links"], 1)
+			self.assertIs(report["complete"], False)
 			self.assertIn("Discussion Topic", report["doctypes"])
 			with open(os.path.join(target, "data", "File.json")) as data:
 				self.assertIsInstance(json.load(data), list)
@@ -870,9 +876,7 @@ class TestPaymentArchive(PrivacyFixtures):
 		self.assertEqual(report["counts"]["archivedPayments"], 1)
 		self.assertEqual(report["jobRecordTerms"], {"finishedSeconds": 600, "failedSeconds": 7 * 24 * 3600})
 		self.assertEqual(report["archivedUntil"], f"{completed_at.year + 6}-12-31")
-		for callback in list(frappe.db.after_commit._functions):
-			if getattr(callback, "__qualname__", "").startswith("_delete_file"):
-				callback()
+		self.delete_recorded_files()
 		# No trace: not in any text column of any table (versions, comments, logs, the global search,
 		# the archive itself), not on disk, no User.
 		values = [self.email, quote(self.email, safe=""), self.first, self.last, f"zq{self.key}", f"G{self.key}", f"P{self.key}"]

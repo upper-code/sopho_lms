@@ -147,9 +147,19 @@ Every write of a group — a reissue, a confirmation, a cancel, a lost mark — 
 Both take the person's `User` row, then the subject (`privacy._locked_subject`): the order of a result's writer.
 
 After its locks an erasure reads the person's rows, files and references with locking reads, and deletes File rows
-itself; files on disk go after the commit. If the framework's delete of the User, which reads the snapshot, left the
+itself, each before the insert of its record in `Sopho Erased File`; files on disk go after the commit. If the framework's delete of the User, which reads the snapshot, left the
 row, the erasure fails and nothing is committed. A merge of two users takes both `User` rows in name order, then the
 subjects.
+
+Deleting the recorded files (`erased_files.delete_recorded`) is a transaction of its own under READ COMMITTED:
+
+1. the records' names, a plain read: those of an erasure in progress are not waited for;
+2. the records, exclusive, in name order, 500 at a time. A second run waits here and finds them gone;
+3. per file: the `File` rows of its address, shared, by the index of `file_url`: an upload that has inserted its row is
+   waited for. `thumbnail_url` has no index and is read plainly. After the pause of a second the same again;
+4. the files on disk, then the records are deleted and the transaction commits.
+
+An erasure takes `File` rows, then only inserts new records, so the two make no cycle. An upload takes no record.
 
 The numbering counter of an address (`tabSeries`, `privacy._series_of`) is taken before the addresses, in the order of
 an address's insert.

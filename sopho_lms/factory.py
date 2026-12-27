@@ -19,7 +19,7 @@ import frappe
 
 def info() -> dict:
 	"""{"version", "capabilities", "ownerPolicy", "ownerPolicyProblems", "egressProblems",
-	"privacyProfiles", "privacyProblems", "retentionLate", "privacyOpen", "publicSurfaces",
+	"privacyProfiles", "privacyProblems", "erasedFiles", "retentionLate", "privacyOpen", "publicSurfaces",
 	"paymentRetentionYears", "paymentArchiveReaders", "connector"}: the app's version, the
 	capabilities offered to the operator's tooling (privacy.v1, siteOps.v1), the version of the
 	server-side limits on what the site's owner may set (owner_policy.POLICY_VERSION) -- a site
@@ -34,7 +34,9 @@ def info() -> dict:
 	database it was not written for, innodb_snapshot_isolation ON, a surface open to guests, a log
 	kept longer than retention.RETENTION, a scheduler that does not run the daily clean-ups --
 	the operator's own pause of a closed site is not one --, Frappe's self-service requests back, the
-	payment archive's fields, permissions, clean-up or RQ terms; 0 on a ready site), how many daily
+	payment archive's fields, permissions, clean-up or RQ terms, an erased file that could not be deleted
+	for days; 0 on a ready site), the erased people's files still on the disk (erasedFiles:
+	{"left": how many, "oldestDays": since when, None without any}; None when it cannot be told), how many daily
 	clean-ups are late while the scheduler and their jobs are otherwise in order (retentionLate:
 	retention.late_jobs: any integer >= 0 is a lateness, not a damaged card -- two clean-ups today,
 	so 0-2 in practice; a late one is a privacy problem when anything else of the scheduler is not.
@@ -68,6 +70,7 @@ def info() -> dict:
 			"egressProblems": _count_problems("egress", "sopho_lms.egress.card_problems"),
 			"privacyProfiles": list(privacy.PROFILES),
 			"privacyProblems": _count_problems("privacy", "sopho_lms.privacy.check"),
+			"erasedFiles": _erased_files(),
 			"retentionLate": _count_problems("retention", "sopho_lms.retention.late_jobs"),
 			"privacyOpen": list(privacy.OPEN),
 			"publicSurfaces": public_access.opened(),
@@ -205,14 +208,25 @@ def _count_problems(name: str, check: str) -> int | None:
 	"""How many problems a check finds (egress.check: what would let the site call out by itself --
 	a switch turned back, a key in the config, a call site nobody reviewed; privacy.check: what
 	erase profile 1 does not classify); None when the check fails."""
+	return _read(name, lambda: len(frappe.get_attr(check)()))
+
+
+def _erased_files() -> dict | None:
+	from sopho_lms import erased_files
+
+	return _read("erased_files", erased_files.card)
+
+
+def _read(name: str, read):
+	"""What the reading of the card's part returns, None when it fails."""
 	# Reads only; a savepoint keeps a failed read from spoiling the caller's transaction (Postgres),
 	# as in owner_policy.readiness.
 	savepoint = f"sopho_{name}_readiness"
 	try:
 		frappe.db.savepoint(savepoint)
-		count = len(frappe.get_attr(check)())
+		value = read()
 		frappe.db.release_savepoint(savepoint)
-		return count
+		return value
 	except Exception:
 		try:
 			frappe.db.rollback(save_point=savepoint)

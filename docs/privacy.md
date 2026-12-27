@@ -1,6 +1,6 @@
 # Privacy: people, restriction, erasure, exports
 
-Code: `sopho_lms/privacy.py`, `sopho_lms/privacy_requests.py`; the functions run through [the
+Code: `sopho_lms/privacy.py`, `sopho_lms/erased_files.py`, `sopho_lms/privacy_requests.py`; the functions run through [the
 command](operations.md#the-command) (capability `privacy.v1`). What guests see and how long logs are kept is in
 [site-policy.md](site-policy.md); the terms "operator", "company", "owner" are defined in the
 [README](../README.md#documents).
@@ -85,8 +85,8 @@ their rows are read, and the erasure finds what the queues held.
 
 | `status` | Meaning |
 |---|---|
-| `erased` | with `counts`, `jobRecordTerms` and, when a payment was archived, `archivedUntil` |
-| `alreadyErased` | with the profile it was erased under. The clean-up after the commit runs again, in case the first run stopped before it |
+| `erased` | with `counts`, `jobRecordTerms`, `filesLeft` and, when a payment was archived, `archivedUntil` |
+| `alreadyErased` | with the profile it was erased under, `jobRecordTerms` and `filesLeft`. The clean-up after the commit runs again, in case the first run stopped before it |
 | `userGone` | somebody deleted the user around these functions. Their addresses went with the user, so nothing can be searched for and the subject is not marked erased. What that deletion left is the operator's to find |
 | `standardUser`, `unknownSubject`, `invalidSubject`, `unknownProfile` | refused; with an unknown profile nothing is written, not even the restriction |
 
@@ -94,6 +94,10 @@ their rows are read, and the erasure finds what the queues held.
   `emailAccounts`, `addressLinksCleared`, `settingsCleared`.
 - `jobRecordTerms` says how long the bench may keep records of background jobs: `finishedSeconds` (600 by default) and
   `failedSeconds` (604 800, seven days). Tell the person if you answer their request.
+- `filesLeft` says how many of the person's files are [still on the disk](#files-on-disk) once the command is done. It is
+  an outcome: 0 means that they are gone. Above 0, look at the folder's permissions and run the erasure again, or leave
+  it to the daily job. `null` means not known; run it again. A caller from Python always gets `null`, because the files
+  go only after its commit.
 - `archivedUntil` is the latest date an archived payment is kept to under the present term.
 
 **A fault** rolls the erasure back; run it again. Expected faults: a deadlock; Redis out of reach; a former address of
@@ -121,14 +125,15 @@ inside the site's `public/files` or `private/files`: it may have been exchanged 
 
 ### `apply_markers(markers=null, path=null)`
 
-Repeats restrictions and erasures [after a restore](#markers-after-a-restore). `applied` with `count` and a tally per
-answer, or `invalidFormat`.
+Repeats restrictions and erasures [after a restore](#markers-after-a-restore). `applied` with `count`, a tally per
+answer, and `filesLeft`: the files of erased people still on the disk, of the whole site; or `invalidFormat`.
 
 ### `sweep_orphan_files(dry_run=false)`
 
 Deletes, or only counts, the files directly in the site's `public/files` and `private/files` that no File row names.
 `swept` with `dryRun`, `orphans`, `deleted`, `bytes`. Not touched: folders below them (other features keep their own
-files there), symbolic links, and the database of a DuckDB Sync.
+files there), symbolic links, and the database of a DuckDB Sync. After it the site forgets the
+[recorded files](#files-on-disk) that are gone.
 
 **Deleted files cannot be brought back. Run it only while the site is [closed](operations.md#suspending-a-site)**: an
 upload whose row is not committed yet looks like an orphan. Run it with `{"dry_run": true}` first. After a restore whose
@@ -136,17 +141,35 @@ database is older than the files, it deletes every file uploaded since; copy the
 
 ### `export_company(directory)`
 
-Writes the site's data into `directory` (an absolute path, new or empty, not a link; made with mode 0700). `exported` or
-`invalidDirectory`.
+Writes the site's data into `directory` (an absolute path, new or empty, not a link, not inside the site's file folders;
+made with mode 0700).
+
+| `status` | Meaning |
+|---|---|
+| `exported` | with `doctypes` (rows per doctype), `files`, `bytes`, `skipped`, `complete` |
+| `invalidDirectory` | refused; nothing is written |
+| `filesFolderIsLink` | refused; nothing is written. The site's `public`, `private` or a `files` folder in them is a symbolic link, so the export would lack all files behind it. Put the folder itself in its place |
+
+`skipped` counts what the file folders hold and the export does not, without names; `complete` is `false` when one of the
+first three is above 0. **Look at `complete` before you hand the export over.** The manifest says the same.
+
+| In `skipped` | |
+|---|---|
+| `links` | symbolic links; never followed |
+| `special` | sockets, pipes, devices |
+| `vanished` | files the open site removed while the export ran. Close the site to rule it out |
+| `erased` | files of erased people that [wait for their deletion](#files-on-disk); left out on purpose, so they do not count against `complete` |
+
+A file or folder that cannot be read, or a full disk, is a fault (exit code 1); what was written until then is no export.
 
 | In the directory | Contents |
 |---|---|
 | `manifest.json` | `sopho.lms-company-export.v1`; with archived payments also `blocked`: those rows are for bookkeeping only, until their term |
 | `data/<doctype>.json` | every doctype of LMS and this app, and the framework's Discussion Topic, Discussion Reply and File, with child rows, without Password fields |
 | `data/User.json` | users and roles, no passwords or keys |
-| `files/public`, `files/private` | the files; symbolic links are neither followed nor copied |
+| `files/public`, `files/private` | the files with their folders |
 
-Not in it: the framework's contacts and addresses. Encrypt the directory before you hand it over.
+Not in it: the framework's contacts and addresses, and the table of erased files. Encrypt the directory before you hand it over.
 
 ## Erase profile 1
 
@@ -245,10 +268,44 @@ A record deleted before the commit is not brought back by a rollback.
 
 ### After the commit
 
-The site's caches are cleared. The files are deleted from disk; one that cannot be removed is an orphan for
-`sweep_orphan_files`. LMS's SQLite search indexes are dropped and their rebuild is queued, under the lock of their
+The site's caches are cleared. The files are deleted [from the disk](#files-on-disk). LMS's SQLite search indexes are dropped and their rebuild is queued, under the lock of their
 build; a build that holds the lock for more than two minutes leaves the index in place, and the clean-up is queued
 again.
+
+### Files on disk
+
+A file can only be deleted after the commit, and a process can die or fail there. So the transaction that deletes a
+`File` row also records the file and its thumbnail in a table of this app, `Sopho Erased File`
+(`sopho_lms/erased_files.py`); the payment archive's clean-up does the same. After the commit the file is deleted, then
+the record. What is left is completed by the next of these:
+
+- a repeat of the erasure, `apply_markers` (with an empty list too), `sweep_orphan_files`, any other erasure;
+- the daily job `erased_files.delete_recorded`.
+
+| What the run finds | What it does |
+|---|---|
+| no file | done: the record goes |
+| a `File` row names the address again (`file_url`, `thumbnail_url`) | done: the file is somebody's |
+| the file that was erased: the same size and time of change | deletes it |
+| another file, which no `File` row names | leaves it and the record. It may be an upload in progress. Once its row is there the record goes; otherwise it is an orphan for `sweep_orphan_files` |
+| a file it cannot delete, a lock it does not get | leaves the record, counts the attempt, and writes an Error Log without the name |
+
+**Uploads.** The framework stores equal contents once, so an upload may take over the erased `File`'s address before its
+own row is there. Therefore a file is first renamed to `.sopho-erased-<record>` in its folder; one second later the rows
+are read again, waiting for uncommitted ones, and a file that was taken over gets its name back. The next run finds a
+renamed file if the process dies in between.
+
+**Copies of the site.** The record comes back with a database from before the deletion. Beside the files of that copy
+the file is deleted; beside newer files, one uploaded under the same name since is another file and stays, and
+`filesLeft` counts it until you run `sweep_orphan_files`. A copy tool must keep the files' times, at least in seconds
+(the framework's backup does); without them the file stays and is counted.
+
+**Privacy.** An address may name a person. It is kept in base64, because the steps above would rewrite it, and only
+until the file is gone. No role reads the table; it is in no export, search or report. `info()` gives a number and an
+age (`erasedFiles`), and `check()` reports files that could not be deleted for two days.
+
+A database from before this table, not migrated yet, has no records: the files are deleted once, and `filesLeft` is
+`null`. What erasures of earlier versions left on the disk is known to `sweep_orphan_files` alone.
 
 ## What an erasure leaves
 
@@ -275,6 +332,8 @@ Known windows, not closed:
   signed in, or close the site, to rule it out.
 - An entry the scheduler writes from Redis into a table the erasure has already read stays there. The window is as long
   as the erasure.
+- An upload of the same content that looked at the disk before the file was renamed, and needs more than a second from
+  there to its insert, is left with a row without a file.
 - The guarantee "no traces" is for what was committed before the erasure read it.
 - Two erasures at once of people whose addresses share a title may deadlock. One is then a fault; run it again.
 - The numbering counter of an address stays in two rare cases: one named in another language and retitled later, and a
@@ -368,7 +427,8 @@ The file's format is `sopho.lms-site-privacy-markers.v1`:
   applied.
 - A failed erasure is a fault, and nothing is committed. Everything may be run again.
 
-Do it while the site is closed, before the scheduler and the workers start, and run `sweep_orphan_files` afterwards.
+Do it while the site is closed, before the scheduler and the workers start, and run `sweep_orphan_files` afterwards. When
+it is done, `filesLeft` of a repeated `apply_markers` is 0.
 **The site cannot check the list; you do.**
 
 | When | Check |
@@ -411,6 +471,8 @@ that still waits: the company has to answer that one.
 - a database other than MariaDB, and `innodb_snapshot_isolation` that is on: a locking read of a row committed after the
   transaction's snapshot then fails with error 1020;
 - the payment archive: permissions beyond its role, a shared row, a term that is none, a missing clean-up job;
+- [erased files](#files-on-disk) that could not be deleted for two days, and access to their table given to a role or by a
+  share;
 - job record terms longer than the framework's, the Monitor switched on, requests held by the Recorder;
 - the findings about [guests](site-policy.md#what-the-check-sees), [logs](site-policy.md#logs-and-deleted-documents) and
   the framework's self-service.

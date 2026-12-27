@@ -31,6 +31,9 @@ factory.py and of site_operations.py. `sopho-factory` is the command's older nam
   the person's own activity (a sign-in, a launch, a result) is refused before the erasure reads
   their rows; then the site's Redis queues waiting to be written (the global search's, the
   deferred inserts) are written and committed, so the erasure finds what they held.
+- An erased person's files are deleted after the commit, so only the command can say how it went:
+  it puts the number of files left into the answers of erase_subject and apply_markers (filesLeft;
+  null when it is not known).
 - The command commits after the function; bench execute's second run of a failed function (its
   eval fallback) does not happen here."""
 
@@ -201,7 +204,21 @@ def call(function: str, arguments: dict, commit=None, rollback=None, isolate: bo
 		# failures are logged by Frappe and never reach here.)
 		_rollback(rollback)
 		return _fault(function, error), 1
+	if "filesLeft" in answer:
+		answer["filesLeft"] = _files_left(arguments.get("sub") if function == "erase_subject" else None)
 	return answer, 0
+
+
+def _files_left(sub) -> int | None:
+	"""After the commit and its callbacks, which deleted the files: how many are left, of the subject or of
+	the site. The function's work stands whatever happens here."""
+	from sopho_lms import erased_files, privacy
+
+	try:
+		return erased_files.left(privacy.canonical(sub))
+	except Exception:
+		traceback.print_exc(file=sys.stderr)
+		return None
 
 
 def _flush_site_queues(commit, rollback):

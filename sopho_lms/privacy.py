@@ -79,6 +79,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import unicodedata
 import uuid
 import zlib
@@ -86,6 +87,8 @@ from urllib.parse import quote
 
 import frappe
 from frappe.utils import cint, now_datetime
+
+from sopho_lms import erased_files
 
 SUBJECT = "Sopho Subject"
 CAPABILITY = "privacy.v1"
@@ -672,7 +675,9 @@ def restrict_subject(sub, operation=None) -> dict:
 
 def erase_subject(sub, profile=PROFILE_1, operation=None) -> dict:
 	"""Erase the subject under erase profile `profile` (PROFILES). Idempotent: a subject erased
-	already answers alreadyErased (and the profile it was erased under). A subject whose user is
+	already answers alreadyErased (and the profile it was erased under). filesLeft: how many of the
+	person's files are still on the disk -- known only after the commit, so None here; the operator's
+	command puts the number in (commands.py). A subject whose user is
 	gone already (deleted around the privacy functions: the identifiers to search for are gone
 	with it) answers userGone and is not marked erased -- what the deletion left is for the
 	operator (docs/privacy.md)."""
@@ -689,7 +694,13 @@ def erase_subject(sub, profile=PROFILE_1, operation=None) -> dict:
 		# A repeat (a marker replayed, the operator's retry): what comes after the commit runs again
 		# -- the first run may have stopped between its commit and its cleanup.
 		_after_erasure_commit()
-		return {**report, "status": "alreadyErased", "profile": row.erased_profile, "jobRecordTerms": job_record_terms()}
+		return {
+			**report,
+			"status": "alreadyErased",
+			"profile": row.erased_profile,
+			"jobRecordTerms": job_record_terms(),
+			"filesLeft": None,
+		}
 	if not user:
 		return {**report, "status": "userGone"}
 	if user in frappe.STANDARD_USERS:
@@ -705,7 +716,7 @@ def erase_subject(sub, profile=PROFILE_1, operation=None) -> dict:
 	_anonymous_row(row.name)
 	# The bench's job records of the person's own requests that ran meanwhile (or that the purge
 	# after the commit could not reach) are kept by RQ up to these terms (docs/privacy.md).
-	return {**report, "status": "erased", "counts": counts, **extra, "jobRecordTerms": job_record_terms()}
+	return {**report, "status": "erased", "counts": counts, **extra, "jobRecordTerms": job_record_terms(), "filesLeft": None}
 
 
 # Live credentials in the person's rows: never in the export (a token's name is the token).
@@ -885,7 +896,7 @@ def apply_markers(markers=None, path=None) -> dict:
 	"profile", "recordedAtUtc"}). Idempotent: a subject restricted or erased already is counted as
 	such; a subject the site does not know (made after the backup, or never on this site) is
 	skipped. A marker that is not valid is counted, never applied; an erasure that fails is a fault
-	(the operator's command commits nothing then)."""
+	(the operator's command commits nothing then). filesLeft: as erase_subject's, of the whole site."""
 	report = _report("applyMarkers", None)
 	if path is not None:
 		# The checked file itself (its JSON is never passed through a command line).
@@ -909,6 +920,8 @@ def apply_markers(markers=None, path=None) -> dict:
 		"restricted": 0, "erased": 0, "alreadyRestricted": 0, "alreadyErased": 0, "unknownSubject": 0, "userGone": 0,
 		"standardUser": 0, "invalid": 0,
 	}
+	# Also what a copy of the database brought back of an erasure that had not deleted its files.
+	erased_files.delete_after_commit()
 	ordered = sorted(enumerate(markers), key=lambda item: (_recorded_at(item[1]), item[0]))
 	for _index, marker in ordered:
 		action = marker.get("action") if isinstance(marker, dict) else None
@@ -923,7 +936,7 @@ def apply_markers(markers=None, path=None) -> dict:
 		answer = restrict_subject(subject) if action == "restrict" else erase_subject(subject, profile)
 		status = answer["status"]
 		tally[status if status in tally else "invalid"] += 1
-	return {**report, "status": "applied", "count": len(markers), **tally}
+	return {**report, "status": "applied", "count": len(markers), **tally, "filesLeft": None}
 
 
 def sweep_orphan_files(dry_run=False) -> dict:
@@ -934,7 +947,8 @@ def sweep_orphan_files(dry_run=False) -> dict:
 	(public/files/website_theme), Studio's app builds (public/files/app_builds). At the top level a
 	DuckDB Sync's database (private/files/<its filename>) is kept too. Run while the site takes no
 	uploads (closed for maintenance after a restore): an upload whose File row is not committed
-	yet would be taken for an orphan."""
+	yet would be taken for an orphan. After the commit the files recorded for deletion that are gone
+	now are forgotten (erased_files.py)."""
 	report = _report("sweepOrphanFiles", None)
 	known = set()
 	for file_url, thumbnail in frappe.db.sql("select `file_url`, `thumbnail_url` from `tabFile`"):
@@ -948,6 +962,8 @@ def sweep_orphan_files(dry_run=False) -> dict:
 			if filename:
 				for suffix in ("", ".wal"):
 					known.add(os.path.realpath(os.path.join(private, filename + suffix)))
+	if not dry_run:
+		erased_files.delete_after_commit()
 	found = deleted = size = 0
 	for folder in (frappe.get_site_path("public", "files"), frappe.get_site_path("private", "files")):
 		if not os.path.isdir(folder) or os.path.islink(folder):
@@ -976,13 +992,23 @@ def export_company(directory) -> dict:
 	"""The company's data, for its return (the operator encrypts and hands it over): every row of
 	LMS's and sopho_lms's doctypes and of COMPANY_FRAPPE_DOCTYPES (with their child rows), the
 	site's users (no passwords or keys), and the site's files, written into `directory` (absolute;
-	created; must be empty): data/<doctype>.json, files/public/..., files/private/...,
-	manifest.json. Symbolic links in the files folders are not followed (nor copied). The answer is
-	the report: counts, no personal data."""
+	created; must be empty, and not in the site's files folders): data/<doctype>.json,
+	files/public/..., files/private/..., manifest.json. Only regular files and folders are copied; what
+	else the files folders hold is counted in skipped (_copy_files), and complete says whether there was
+	any. A files folder that is a link itself is refused (filesFolderIsLink), before anything is
+	written: none of its files would be in the export. The answer is the report: counts, no personal
+	data."""
 	report = _report("exportCompany", None)
 	if not isinstance(directory, str) or not os.path.isabs(directory):
 		return {**report, "status": "invalidDirectory"}
 	if os.path.islink(directory) or (os.path.exists(directory) and (not os.path.isdir(directory) or os.listdir(directory))):
+		return {**report, "status": "invalidDirectory"}
+	folders = {kind: frappe.get_site_path(kind, "files") for kind in ("public", "private")}
+	if any(os.path.islink(folder) or os.path.islink(os.path.dirname(folder)) for folder in folders.values()):
+		return {**report, "status": "filesFolderIsLink"}
+	wanted = os.path.realpath(directory)
+	if any(os.path.commonpath([wanted, os.path.realpath(folder)]) == os.path.realpath(folder) for folder in folders.values()):
+		# The copy would find itself among the files.
 		return {**report, "status": "invalidDirectory"}
 	os.makedirs(os.path.join(directory, "data"), mode=0o700, exist_ok=True)
 	os.chmod(directory, 0o700)
@@ -1015,18 +1041,22 @@ def export_company(directory) -> dict:
 	with open(os.path.join(directory, "data", "User.json"), "w", encoding="utf-8") as out:
 		json.dump([_plain(user) for user in users], out, ensure_ascii=False, indent=1, sort_keys=True)
 	counts["User"] = len(users)
-	files = size = 0
-	for kind, folder in (("public", frappe.get_site_path("public", "files")), ("private", frappe.get_site_path("private", "files"))):
-		if os.path.isdir(folder) and not os.path.islink(folder):
-			target = os.path.join(directory, "files", kind)
-			shutil.copytree(folder, target, symlinks=True, ignore=_symbolic_links, dirs_exist_ok=True)
-			for root, _dirs, names in os.walk(target):
-				for name in names:
-					path = os.path.join(root, name)
-					if not os.path.islink(path):
-						files += 1
-						size += os.path.getsize(path)
-	manifest = {"format": COMPANY_EXPORT_FORMAT, "exportedAtUtc": _utc_now(), "doctypes": counts, "files": files, "bytes": size}
+	copied = {"files": 0, "bytes": 0}
+	skipped = {"links": 0, "special": 0, "vanished": 0, "erased": 0}
+	awaiting = erased_files.awaiting()
+	for kind, folder in folders.items():
+		if os.path.lexists(folder):
+			# Exchanged for a link since the check: a fault, as any folder or file that cannot be read.
+			source = os.open(folder, _FOLDER_FLAGS)
+			try:
+				prefix = "/private/files/" if kind == "private" else "/files/"
+				_copy_files(source, os.path.join(directory, "files", kind), prefix, awaiting, copied, skipped)
+			finally:
+				os.close(source)
+	# An erased person's file waiting for its deletion is left out on purpose: it is not the company's.
+	complete = not (skipped["links"] or skipped["special"] or skipped["vanished"])
+	content = {"doctypes": counts, **copied, "skipped": skipped, "complete": complete}
+	manifest = {"format": COMPANY_EXPORT_FORMAT, "exportedAtUtc": _utc_now(), **content}
 	if counts.get(ARCHIVE):
 		# Blocked data (the Georgian law's art. 17, GDPR's art. 18): kept for bookkeeping only, each row
 		# until its retain_until (or the company's shorter term), never for anything else.
@@ -1039,13 +1069,54 @@ def export_company(directory) -> dict:
 		}
 	with open(os.path.join(directory, "manifest.json"), "w", encoding="utf-8") as out:
 		json.dump(manifest, out, indent=1, sort_keys=True)
-	return {**report, "status": "exported", "doctypes": counts, "files": files, "bytes": size}
+	return {**report, "status": "exported", **content}
 
 
-def _symbolic_links(folder, names) -> set:
-	"""copytree's ignore: every symbolic link (a link to /etc or to another site's files is never
-	followed or copied)."""
-	return {name for name in names if os.path.islink(os.path.join(folder, name))}
+_FOLDER_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _copy_files(source: int, target: str, prefix: str, awaiting: set, copied: dict, skipped: dict):
+	"""The regular files and folders below the open folder, into target (made; 0700, files 0600). Every
+	name is opened from its open folder without following a link: a link to /etc or to another site's
+	files is never followed, also one put there meanwhile. Skipped and counted: links; sockets, pipes and
+	devices (special); what the open site removed since the folder was listed (vanished); erased people's
+	files waiting for their deletion (erased: awaiting, addresses beginning with prefix). Anything else
+	that cannot be read is a fault: the export would lack it without a word."""
+	os.makedirs(target, mode=0o700, exist_ok=True)
+	for name in sorted(os.listdir(source)):
+		if name.startswith(erased_files.ASIDE) or prefix + name in awaiting:
+			skipped["erased"] += 1
+			continue
+		try:
+			mode = os.stat(name, dir_fd=source, follow_symlinks=False).st_mode
+			if stat.S_ISLNK(mode):
+				skipped["links"] += 1
+				continue
+			if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+				skipped["special"] += 1
+				continue
+			# O_NONBLOCK: a pipe put in the file's place is opened without waiting for its writer.
+			found = os.open(name, _FOLDER_FLAGS if stat.S_ISDIR(mode) else os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=source)
+		except FileNotFoundError:
+			skipped["vanished"] += 1
+			continue
+		if stat.S_ISDIR(mode):
+			try:
+				_copy_files(found, os.path.join(target, name), f"{prefix}{name}/", awaiting, copied, skipped)
+			finally:
+				os.close(found)
+			continue
+		with os.fdopen(found, "rb") as data:
+			state = os.fstat(data.fileno())
+			if not stat.S_ISREG(state.st_mode):
+				skipped["special"] += 1
+				continue
+			path = os.path.join(target, name)
+			with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as out:
+				shutil.copyfileobj(data, out, 1024 * 1024)
+				copied["bytes"] += out.tell()
+			os.utime(path, ns=(state.st_atime_ns, state.st_mtime_ns))
+			copied["files"] += 1
 
 
 # --- Erase profile 1 --------------------------------------------------------------------------
@@ -1054,8 +1125,9 @@ def _symbolic_links(folder, names) -> set:
 def erase_profile_1(user: str, counts: dict, former=(), subject: str | None = None) -> dict:
 	"""Erase profile 1 (the module's docstring). Runs in the caller's transaction (the operator's
 	command commits it), after the User row's lock (_locked_subject): a result being recorded for
-	the person has committed or waits, and finds the user gone. _delete_file deletes the files on
-	disk after the commit -- one it cannot remove is an orphan sweep_orphan_files finds. former: the user's former names (renames), searched as well.
+	the person has committed or waits, and finds the user gone. _delete_file records the files on disk,
+	which are deleted after the commit (erased_files.py). former: the user's former names (renames),
+	searched as well.
 	subject: the person's subject, which their archived payments name (archive_payments; a paid
 	payment and no subject is a fault). The report's other fields: {"archivedUntil"} when a payment
 	was archived."""
@@ -1108,7 +1180,7 @@ def _erase_profile_1(user: str, counts: dict, former, subject) -> dict:
 	files |= _unreferenced(_owned_files(user), user)
 	files |= _course_exports_naming(values)
 	for name in sorted(files):
-		_count(counts, "File", _delete_file(name))
+		_count(counts, "File", _delete_file(name, subject))
 	deleted |= {("File", name) for name in files}
 
 	# 3. The User itself: Frappe's and every app's User.on_trash run (a connector's too). delete_doc
@@ -1132,7 +1204,7 @@ def _erase_profile_1(user: str, counts: dict, former, subject) -> dict:
 	# Attachments those late deletions found.
 	late = files - {name for doctype, name in deleted if doctype == "File"}
 	for name in sorted(late):
-		_count(counts, "File", _delete_file(name))
+		_count(counts, "File", _delete_file(name, subject))
 	deleted |= {("File", name) for name in late}
 
 	# 4. What is left anywhere.
@@ -1168,11 +1240,13 @@ def _erase_profile_1(user: str, counts: dict, former, subject) -> dict:
 
 
 def _after_erasure_commit():
-	"""After the erasure's commit (once per transaction, however many subjects it erased): every
+	"""After the erasure's commit (once per transaction, however many subjects it erased): the files
+	recorded for deletion, of an earlier erasure too (erased_files.py); then every
 	cache of the site cleared -- other users' boot info and lists may hold the person's name -- and
 	the site's SQLite search indexes (LMS's learning.db: the courses' and batches' owner and text)
 	dropped and rebuilt in the background from the erased database (Frappe's scheduler builds a
 	missing one too). Nothing when the erasure is rolled back."""
+	erased_files.delete_after_commit()
 	if _after_erasure not in frappe.db.after_commit._functions:
 		frappe.db.after_commit.add(_after_erasure)
 
@@ -1927,10 +2001,11 @@ def _attached_files(user: str, rows: dict) -> set:
 	return names
 
 
-def _delete_file(name: str) -> int:
+def _delete_file(name: str, subject: str | None = None) -> int:
 	"""Delete a File row (raw: its existence read as committed now, which Frappe's delete_doc
 	would read from this transaction's snapshot) and, after the commit, its file and thumbnail
-	on disk -- unless another File row names the same file (Frappe's own rule). 1 when deleted."""
+	on disk -- unless another File row names the same file (Frappe's own rule), as the rows are then
+	(erased_files.py). 1 when deleted."""
 	row = frappe.db.sql(
 		"select `file_url`, `thumbnail_url`, ifnull(`is_folder`, 0) from `tabFile` where `name` = %s for update", (name,)
 	)
@@ -1940,25 +2015,8 @@ def _delete_file(name: str) -> int:
 	frappe.db.sql("delete from `tabFile` where `name` = %s", (name,))
 	if _table_exists("__global_search"):
 		frappe.db.sql("delete from `__global_search` where `doctype` = 'File' and `name` = %s", (name,))
-	shared = {
-		url
-		for url in urls
-		if frappe.db.sql(
-			"select 1 from `tabFile` where `file_url` = %s or `thumbnail_url` = %s limit 1 lock in share mode", (url, url)
-		)
-	}
-	paths = [_file_path(url) for url in urls if url not in shared]
-
-	def remove():
-		for path in paths:
-			try:
-				if path and os.path.isfile(path) and not os.path.islink(path):
-					os.remove(path)
-			except OSError as error:
-				# Left on disk with no File row: sweep_orphan_files removes it (docs/privacy.md).
-				_log_after_commit("sopho_lms: an erased file could not be removed", error)
-
-	frappe.db.after_commit.add(remove)
+	for url in urls:
+		erased_files.record(url, subject)
 	return 1
 
 
@@ -2624,6 +2682,7 @@ def check() -> list[str]:
 		problems.append(f"privacy: {missing} user(s) without a subject (privacy.ensure_subjects makes them)")
 	problems += payment_archive_problems()
 	problems += developer_tool_problems()
+	problems += erased_files.check()
 	# The second part: what a guest sees, how long logs are kept, Frappe's self-service requests.
 	from sopho_lms import privacy_requests, public_access, retention
 
@@ -3019,6 +3078,8 @@ def _company_doctypes() -> list[str]:
 		pluck="name",
 		order_by="name asc",
 	)
+	# The addresses of erased people's files are no data of the company.
+	doctypes = [doctype for doctype in doctypes if doctype != erased_files.ERASED_FILE]
 	return doctypes + [doctype for doctype in COMPANY_FRAPPE_DOCTYPES if doctype not in doctypes and _has_table(doctype)]
 
 

@@ -266,12 +266,13 @@ website_route_rules = [
 
 # Completion marks the after-commit run never got to, and re-judging runs that stopped
 # (completion.sweep). Every five minutes: a lesson waits at most that long after a failure.
-# Daily: archived payments of erased people past their term deleted (privacy.py, erase profile 1).
+# Daily: archived payments of erased people past their term deleted (privacy.py, erase profile 1), and
+# erased files that could not be deleted at once (erased_files.py).
 scheduler_events = {
 	"cron": {
 		"*/5 * * * *": ["sopho_lms.completion.sweep"],
 	},
-	"daily": ["sopho_lms.privacy.expire_archived_payments"],
+	"daily": ["sopho_lms.privacy.expire_archived_payments", "sopho_lms.erased_files.delete_recorded"],
 }
 
 jinja = {

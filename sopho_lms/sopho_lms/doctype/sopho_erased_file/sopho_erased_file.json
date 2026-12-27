@@ -1,0 +1,65 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-27 14:00:00.000000",
+ "description": "A file on disk that an erasure or the payment archive's clean-up still has to delete (sopho_lms.erased_files): written in the transaction that deletes the File row, removed once the file is gone. The address may name a person, so no role reads it and no export holds it.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "subject",
+  "file",
+  "mark",
+  "attempts"
+ ],
+ "fields": [
+  {
+   "fieldname": "subject",
+   "fieldtype": "Data",
+   "label": "Subject",
+   "read_only": 1,
+   "search_index": 1,
+   "description": "The erased person's subject; empty for a file of the payment archive."
+  },
+  {
+   "fieldname": "file",
+   "fieldtype": "Small Text",
+   "label": "File",
+   "read_only": 1,
+   "description": "The file's address on the site in base64: the steps of an erasure that rewrite addresses in every text column never change it."
+  },
+  {
+   "fieldname": "mark",
+   "fieldtype": "Data",
+   "label": "Mark",
+   "read_only": 1,
+   "description": "The file's size and time of its last change (nanoseconds) when it was erased: another file under the same name is not deleted."
+  },
+  {
+   "fieldname": "attempts",
+   "fieldtype": "Int",
+   "label": "Attempts",
+   "read_only": 1,
+   "description": "Runs that could not delete the file."
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-27 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sopho LMS",
+ "name": "Sopho Erased File",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Administrator",
+   "read": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

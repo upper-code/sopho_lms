@@ -9,3 +9,4 @@ sopho_lms.patches.v1.archive_without_coupon_code
 sopho_lms.patches.v1.stale_course_names
 sopho_lms.patches.v1.course_keys
 sopho_lms.patches.v1.source_sidebar_link
+sopho_lms.patches.v1.erased_files

@@ -11,12 +11,14 @@
 READ), as two connector requests arriving together (connector.record_result). The workers commit, so this class makes its own
 fixtures, commits them, and deletes them in tearDown -- run it on a disposable test site."""
 
+import os
 import threading
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from sopho_lms import connector
+from sopho_lms import connector, erased_files, privacy
 from sopho_lms.tests.network import NoNetwork
 
 TIMEOUT = 60
@@ -1459,3 +1461,133 @@ def lost_transaction(answer) -> bool:
 	"""A connector call's lost transaction (its whole answer) or a deadlock raised by anything else
 	(an author's save)."""
 	return isinstance(answer, Exception) or answer == {"status": "transaction_lost"}
+
+
+class TestErasedFiles(NoNetwork, IntegrationTestCase):
+	"""The deletion of an erased file (erased_files.py) against an upload of equal content on another
+	connection, which the framework gives the erased File's address. The rows are committed."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.set_user("Administrator")
+		self.key = frappe.generate_hash(length=8)
+		doc = frappe.get_doc({"doctype": "File", "file_name": f"race-{self.key}.txt", "content": self.key, "is_private": 1}).insert()
+		self.url, self.path = doc.file_url, doc.get_full_path()
+		frappe.db.commit()  # nosemgrep
+		privacy._delete_file(doc.name)
+		# Killed between the commit and the deletion.
+		frappe.db.after_commit.reset()
+		frappe.db.commit()  # nosemgrep
+		self.assertEqual(self.recorded(), 1)
+
+	def tearDown(self):
+		frappe.db.rollback()
+		frappe.db.sql("delete from `tabFile` where `file_url` = %s", (self.url,))
+		frappe.db.sql(f"delete from `tab{erased_files.ERASED_FILE}` where `file` = %s", (erased_files._encoded(self.url),))
+		frappe.db.commit()  # nosemgrep
+		if os.path.exists(self.path):
+			os.remove(self.path)
+		super().tearDown()
+
+	def recorded(self):
+		frappe.db.rollback()
+		return frappe.db.count(erased_files.ERASED_FILE, {"file": erased_files._encoded(self.url)})
+
+	def upload(self, hold: float, commit: bool, started=None):
+		"""The upload's insert, held uncommitted for so long, on a connection of its own."""
+		site, errors = frappe.local.site, []
+
+		def run():
+			try:
+				frappe.init(site=site)
+				frappe.connect()
+				try:
+					frappe.db.sql("insert into `tabFile` (`name`, `file_url`) values (%s, %s)", (f"r-{self.key}", self.url))
+					if started:
+						started.set()
+					threading.Event().wait(hold)
+					frappe.db.commit() if commit else frappe.db.rollback()  # nosemgrep
+				finally:
+					frappe.destroy()
+			except Exception as error:
+				errors.append(error)
+
+		thread = threading.Thread(target=run)
+		thread.start()
+		return thread, errors
+
+	def test_an_upload_that_is_not_committed_yet_keeps_its_file(self):
+		started = threading.Event()
+		thread, errors = self.upload(HOLD_SECONDS, True, started)
+		self.assertTrue(started.wait(TIMEOUT))
+		erased_files.delete_recorded()
+		thread.join(TIMEOUT)
+		self.assertEqual(errors, [])
+		self.assertTrue(os.path.exists(self.path))
+		self.assertEqual(self.recorded(), 0)
+
+	def test_an_upload_whose_row_comes_while_the_file_is_aside_gets_it_back(self):
+		threads = []
+
+		def meanwhile(_seconds):
+			started = threading.Event()
+			threads.append(self.upload(HOLD_SECONDS, True, started))
+			self.assertTrue(started.wait(TIMEOUT))
+
+		with patch("sopho_lms.erased_files.time.sleep", side_effect=meanwhile):
+			erased_files.delete_recorded()
+		threads[0][0].join(TIMEOUT)
+		self.assertEqual(threads[0][1], [])
+		self.assertTrue(os.path.exists(self.path))
+		self.assertEqual(self.recorded(), 0)
+
+	def test_an_upload_that_is_rolled_back_keeps_nothing(self):
+		started = threading.Event()
+		thread, errors = self.upload(HOLD_SECONDS, False, started)
+		self.assertTrue(started.wait(TIMEOUT))
+		erased_files.delete_recorded()
+		thread.join(TIMEOUT)
+		self.assertEqual(errors, [])
+		self.assertFalse(os.path.exists(self.path))
+		self.assertEqual(self.recorded(), 0)
+
+	def test_two_runs_at_once(self):
+		site, errors, inside = frappe.local.site, [], threading.Event()
+		pauses = []
+
+		def pause(_seconds):
+			pauses.append(1)
+			inside.set()
+			threading.Event().wait(HOLD_SECONDS)
+
+		def run():
+			frappe.init(site=site)
+			frappe.connect()
+			try:
+				erased_files.delete_recorded()
+			except Exception as error:
+				errors.append(error)
+			finally:
+				frappe.destroy()
+
+		with patch("sopho_lms.erased_files.time.sleep", side_effect=pause):
+			thread = threading.Thread(target=run)
+			thread.start()
+			self.assertTrue(inside.wait(TIMEOUT))
+			# Waits for the first run's records, and finds them gone.
+			erased_files.delete_recorded()
+			self.assertFalse(os.path.exists(self.path))
+			thread.join(TIMEOUT)
+		self.assertEqual((errors, pauses), ([], [1]))
+		self.assertEqual(self.recorded(), 0)
+
+	def test_the_isolation_level_and_the_other_callbacks_are_left_alone(self):
+		ran = []
+		frappe.db.after_commit.add(erased_files.delete_recorded)
+		frappe.db.after_commit.add(lambda: ran.append(1))
+		with patch.object(erased_files, "_named", side_effect=frappe.QueryTimeoutError("held")), patch.object(frappe, "log_error"):
+			frappe.db.commit()  # nosemgrep
+		self.assertEqual(ran, [1])
+		self.assertEqual(frappe.db.sql("select @@session.tx_isolation")[0][0], "REPEATABLE-READ")
+		self.assertEqual(self.recorded(), 1)
+		self.assertTrue(os.path.exists(self.path))

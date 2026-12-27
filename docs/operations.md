@@ -80,6 +80,7 @@ minute.
 | `privacyProfiles` | the erase profiles this version runs | `[1]` |
 | `privacyProblems` | what the privacy, guest and retention checks find | 0 |
 | `privacyOpen` | what `privacy.v1` still lacks in this version | `[]` |
+| `erasedFiles` | `left`: files of erased people [still on the disk](privacy.md#files-on-disk); `oldestDays`: for how many days the oldest, `null` without any | `left` 0 |
 | `retentionLate` | daily clean-ups that are late while the scheduler is in order | 0 |
 | `publicSurfaces` | what is open to guests | what the company asked for |
 | `paymentRetentionYears` | term of the payment archive; 0 when none is kept | the company's term |
@@ -92,6 +93,10 @@ lines behind the counts are in the report of the last migrate (Error Log, `sopho
 The app only reports; it does not stop a site that has problems. Let real people in only when the four
 `ownerPolicyProblems`, `egressProblems`, `privacyProblems` and `connector.problems` are the number 0 and `privacyOpen`
 is an empty list. Look again after every update: a new version may find something new on a site that is already in use.
+
+`erasedFiles.left` above 0 is no reason to keep a site closed: the daily job completes it. When a file could not be
+deleted for two days, it counts in `privacyProblems` as well: mend the folder's permissions, then run `apply_markers`
+with an empty list, or repeat the erasure.
 
 `retentionLate` is different. After a long suspension or a restore of an old copy the daily jobs are late until their
 next run. Give them a day or two; raise an alarm if the number stays. When something else is wrong with the scheduler,
@@ -294,7 +299,8 @@ After an update of the app that you changed yourself, set [the source address](#
 
 `bench --site <site> uninstall-app sopho_lms` makes a backup of the database first, unless told not to. **It deletes all
 of this app's data**: placements, results, course keys, the subjects of all people with the marks of erased ones, and
-the archived payments. Export what you must keep.
+the archived payments. Export what you must keep. Files of erased people that are still to be deleted (`erasedFiles` of
+`info()`) would stay on the disk: delete them first.
 
 | | |
 |---|---|
