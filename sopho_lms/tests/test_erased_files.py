@@ -13,7 +13,7 @@ import os
 import shutil
 import tempfile
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import frappe
 
@@ -396,28 +396,65 @@ class TestErasedFiles(PrivacyFixtures):
 		self.erase(sub)
 		aside = self.aside(sub, path)
 		self.created_files.append(aside)
-		for make in (lambda: os.symlink(path, aside), lambda: os.mkfifo(aside)):
+		for make in (lambda: os.symlink(path, aside), lambda: os.mkfifo(aside), lambda: os.mkdir(aside)):
 			make()
 			self.assertIsNone(erased_files._digest(aside))
 			self.delete_recorded_files()
 			self.assertEqual((os.path.lexists(aside), self.read(path), len(self.rows(sub))), (True, "my essay", 1))
-			os.unlink(aside)
+			os.rmdir(aside) if os.path.isdir(aside) and not os.path.islink(aside) else os.unlink(aside)
+		# A folder under the name of the one aside.
+		os.rename(path, aside)
+		os.mkdir(path)
+		back = erased_files._put_back(aside, path)
+		os.rmdir(path)
+		self.assertEqual((back, self.read(aside)), (False, "my essay"))
 
 	def test_an_upload_that_cannot_be_written_again_takes_no_file_along(self):
 		doc, path = self.upload()
 		content = b"my essay"
-		new = frappe.get_doc({"doctype": "File", "file_name": "new.txt", "file_url": doc.file_url, "content_hash": doc.content_hash})
-		new._content = content
-		new.flags.update({"new_file": True, "original_content": content})
 		with open(path, "w") as out:
 			out.write("another's")
 		frappe.db.sql("delete from `tabFile` where `name` = %s", (doc.name,))
-		with patch.object(erased_files, "_is_given", return_value=False), patch.object(
-			erased_files, "_write", side_effect=OSError(28, "no space")
-		), self.assertRaises(OSError):
-			erased_files.remember_uploaded_file(new)
+		no = OSError(28, "no")
+		for fails in (
+			{"_is_given": {"return_value": False}, "_write": {"side_effect": no}},
+			{"_is_given": {"return_value": False}, "_digest": {"side_effect": no}},
+			{"_is_given": {"side_effect": no}},
+		):
+			new = frappe.get_doc({"doctype": "File", "file_name": "new.txt", "file_url": doc.file_url, "content_hash": doc.content_hash})
+			new._content = content
+			new.flags.update({"new_file": True, "original_content": content})
+			with patch.multiple(erased_files, **{name: Mock(**how) for name, how in fails.items()}), self.assertRaises(OSError):
+				erased_files.remember_uploaded_file(new)
+			new.on_rollback()
+			self.assertEqual(self.read(path), "another's")
+
+	def test_equal_content_of_another_upload_stays_after_a_rollback(self):
+		doc, path = self.upload()
+		new = frappe.get_doc({"doctype": "File", "file_name": "new.txt", "file_url": doc.file_url, "content_hash": doc.content_hash})
+		new._content = b"my essay"
+		new.flags.update({"new_file": True, "in_insert": True, "uploaded_file_seen": (0, 0, 0, 0)})
+		frappe.db.sql("delete from `tabFile` where `name` = %s", (doc.name,))
+		erased_files.keep_uploaded_file(new)
 		new.on_rollback()
-		self.assertEqual(self.read(path), "another's")
+		self.assertEqual((new.file_url, self.read(path)), (doc.file_url, "my essay"))
+
+	def test_a_file_exchanged_while_it_is_judged_is_not_taken(self):
+		doc, path = self.upload()
+		real = erased_files._is_given
+
+		def given(new, at):
+			answer = real(new, at)
+			os.rename(path, path + ".away")
+			with open(path, "w") as out:
+				out.write("another's")
+			return answer
+
+		self.created_files.append(path + ".away")
+		with patch.object(erased_files, "_is_given", side_effect=given):
+			new = self.file(f"new-{self.key}.txt", "my essay", private=0)
+		self.assertNotEqual(new.file_url, doc.file_url)
+		self.assertEqual((self.read(path), self.read(new.get_full_path())), ("another's", "my essay"))
 
 	def test_a_failed_reading_of_the_rows_puts_the_file_back_and_counts(self):
 		_doc, path = self.upload()
@@ -936,6 +973,7 @@ class TestCompanyFiles(PrivacyFixtures):
 		self.write(folder, "there.txt")
 		self.write(folder, "early.txt")
 		os.symlink("/nowhere", os.path.join(folder, "brief.txt"))
+		os.symlink("/nowhere", os.path.join(folder, "brief"))
 		os.mkdir(os.path.join(folder, "a-folder.txt"))
 		aside = self.write(folder, "aside.txt")
 		erased_files.record(f"{base}/aside.txt")
@@ -944,8 +982,8 @@ class TestCompanyFiles(PrivacyFixtures):
 		)
 		os.rename(aside, erased_files._aside(aside, name))
 		urls = [
-			f"{base}/gone.txt", f"{base}/gone.txt", f"{base}/./gone.txt", f"{base}//gone.txt", f"{base}/no/such.txt", f"{base}/a-folder.txt",  # Three files.
-			*(f"{base}/{name}" for name in ("brief.txt", "link.txt", "etc/none", "there.txt", "early.txt", "aside.txt")),
+			f"{base}/gone.txt", f"{base}/gone.txt", f"{base}/./gone.txt", f"{base}//gone.txt", f"{base}/no/such.txt", f"{base}/a-folder.txt", f"{base}/late/x.txt",  # Four files.
+			*(f"{base}/{name}" for name in ("brief.txt", "brief/1.txt", "brief/2.txt", "link.txt", "etc/none", "there.txt", "early.txt", "aside.txt")),
 			"/files/../x", "/assets/lms/x.png", "https://example.com/files/x.png", "", None,
 		]
 		for number, url in enumerate(urls):
@@ -960,15 +998,17 @@ class TestCompanyFiles(PrivacyFixtures):
 		real_missing = erased_files.missing
 
 		def missing(urls):
-			# Counted among the links by the copy, gone when the rows are looked at.
+			# Counted among the links by the copy, gone when the rows are looked at; and one that came since.
 			os.unlink(os.path.join(folder, "brief.txt"))
+			os.unlink(os.path.join(folder, "brief"))
+			os.symlink("/nowhere", os.path.join(folder, "late"))
 			return real_missing(urls)
 
 		with patch.object(privacy, "_company_doctypes", side_effect=meanwhile), patch.object(erased_files, "missing", side_effect=missing):
 			report, _target = self.export()
 		self.assertEqual(
 			{key: report["skipped"][key] - before["skipped"][key] for key in report["skipped"]},
-			{"links": 3, "special": 0, "vanished": 1, "missing": 3, "changed": 0, "unclear": 1, "erased": 0},
+			{"links": 4, "special": 0, "vanished": 1, "missing": 4, "changed": 0, "unclear": 1, "erased": 0},
 		)
 		self.assertIs(report["complete"], False)
 		self.assertNotIn("gone", json.dumps(report))

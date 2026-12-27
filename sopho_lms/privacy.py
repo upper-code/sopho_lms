@@ -1065,10 +1065,10 @@ def _export_company(directory: str, folders: dict, missed: set) -> dict:
 			continue
 		_copy_files(folder, os.path.join(directory, "files", kind), _FILES_PREFIX[kind], awaiting, copied, skipped, missed, met)
 	skipped["vanished"] += len(missed)
-	# The files that File rows name and the disk has not: neither met during the export, whatever became of
-	# them, nor there now.
+	# The files that File rows name and the disk has not: neither met during the export, nor behind a link that
+	# was, whatever became of them, nor there now.
 	urls = frappe.db.sql_list("select `file_url` from `tabFile` where ifnull(`is_folder`, 0) = 0 and `file_url` is not null")
-	skipped["missing"] = len(erased_files.missing(urls) - met)
+	skipped["missing"] = sum(met.isdisjoint(_and_folders(url)) for url in erased_files.missing(urls))
 	# An erased person's file waiting for its deletion is left out on purpose: it is not the company's.
 	complete = not any(count for what, count in skipped.items() if what != "erased")
 	content = {"doctypes": counts, **copied, "skipped": skipped, "complete": complete}
@@ -1086,6 +1086,12 @@ def _export_company(directory: str, folders: dict, missed: set) -> dict:
 	with open(os.path.join(directory, "manifest.json"), "w", encoding="utf-8") as out:
 		json.dump(manifest, out, indent=1, sort_keys=True)
 	return content
+
+
+def _and_folders(url: str) -> list[str]:
+	"""The address and those of the folders it lies in."""
+	parts = url.split("/")
+	return ["/".join(parts[:end]) for end in range(2, len(parts) + 1)]
 
 
 _FOLDER_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW

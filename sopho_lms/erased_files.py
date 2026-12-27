@@ -184,10 +184,22 @@ def remember_uploaded_file(doc, method=None):
 		path = _path(doc.file_url) if not doc.is_folder else None
 		if not path:
 			return
-		if not _identity(path) or not _is_given(doc, path):
-			_write_again(doc, path, doc.update)
-			path = _path(doc.file_url)
-		doc.flags.uploaded_file_seen = _identity(path)
+		armed = _disarm_rollback(doc)
+		# Before it is judged: a file exchanged meanwhile is then another one for keep_uploaded_file.
+		seen = _identity(path)
+		if seen and _is_given(doc, path):
+			doc.flags.update(armed)
+		else:
+			seen = _write_again(doc, path, doc.update)
+		doc.flags.uploaded_file_seen = seen
+
+
+def _disarm_rollback(doc) -> dict:
+	"""Rolled back, the framework deletes what is at a new row's address, or writes into it (File.on_rollback).
+	Not while that may be another upload's file. What was set, to set it again."""
+	armed = {flag: doc.flags.get(flag) for flag in ("new_file", "original_content")}
+	doc.flags.update({"new_file": False, "original_content": None})
+	return armed
 
 
 def _is_given(doc, path: str) -> bool:
@@ -232,29 +244,33 @@ def keep_uploaded_file(doc, method=None):
 			_write_again(doc, path, lambda values: doc.db_set(values, update_modified=False))
 
 
-def _write_again(doc, path: str, set_values):
-	"""The upload's content under its address; under a name of its own when that is another upload's by now."""
+def _write_again(doc, path: str, set_values) -> tuple | None:
+	"""The upload's content under its address; under a name of its own when that is another upload's by now.
+	Which file it is (_identity)."""
+	_disarm_rollback(doc)
 	content = getattr(doc, "_content", None)
 	if content is None:
 		if not doc.flags.ignore_validate:
 			_refuse()
-		return
+		return None
 	content = content.encode() if isinstance(content, str) else content
-	if _digest(path) == hashlib.md5(content, usedforsecurity=False).hexdigest():
-		return
-	# Rolled back, the framework would delete what is at the address (File.on_rollback), or write into it:
-	# not before a file of this upload is there.
-	doc.flags.update({"new_file": False, "original_content": None})
+	there = _identity(path)
+	if there and _digest(path) == hashlib.md5(content, usedforsecurity=False).hexdigest():
+		# Of equal content, but not made by this upload: not its to delete when it is rolled back.
+		return there
 	url = doc.file_url
-	if not _write(content, path):
+	made = _write(content, path)
+	if not made:
 		folder, _slash, name = url.rpartition("/")
 		stem, extension = os.path.splitext(name)
 		url = f"{folder}/{stem[:60]}{frappe.generate_hash(length=10)}{extension}"
-		if not _write(content, _path(url)):
+		made = _write(content, _path(url))
+		if not made:
 			raise FileExistsError(errno.EEXIST, "no free name for the upload")
 	# The thumbnail went with the file; what has its name now is another's.
 	set_values({"file_url": url, "thumbnail_url": None})
 	doc.flags.new_file = True
+	return made
 
 
 def _refuse():
@@ -387,8 +403,8 @@ def aside_paths() -> set[str]:
 
 
 def missing(urls) -> set[str]:
-	"""Of these addresses, those inside the site's file folders without a file on the disk. Not one that is a
-	link or leads through one, and not one whose file is moved aside."""
+	"""Of these addresses, those inside the site's file folders without a file on the disk: also one that is a
+	link or leads through one, which is not looked behind. Not one whose file is moved aside."""
 	records = {}
 	if _has_table():
 		for name, file in frappe.db.sql(f"select `name`, `file` from `tab{ERASED_FILE}`"):
@@ -402,7 +418,7 @@ def missing(urls) -> set[str]:
 		return bool(found) or any(_is_on_disk(path, name) for name in records.get(url, ()))
 
 	inside = {_canonical(url) for url in urls} - {None}
-	return {url for url in inside if not _is_linked(_address(url)) and not there(url)}
+	return {url for url in inside if _is_linked(_address(url)) or not there(url)}
 
 
 def is_aside(name: str) -> bool:
@@ -506,15 +522,16 @@ def _publish(source: str, path: str) -> bool:
 	return True
 
 
-def _write(content: bytes, path: str) -> bool:
-	"""A new file, there only once it is whole; False when the name is taken."""
+def _write(content: bytes, path: str) -> tuple | None:
+	"""A new file, there only once it is whole: which one it is (_identity), None when the name is taken."""
 	draft = os.path.join(os.path.dirname(path), DRAFT + frappe.generate_hash(length=20))
 	try:
 		with open(draft, "xb") as out:
 			out.write(content)
 			out.flush()
 			os.fsync(out.fileno())
-		return _publish(draft, path)
+		made = _identity(draft)
+		return made if _publish(draft, path) else None
 	finally:
 		with contextlib.suppress(FileNotFoundError):
 			os.unlink(draft)
@@ -640,9 +657,10 @@ def _digest(path: str) -> str | None:
 		if error.errno in (errno.ELOOP, errno.ENXIO):  # A link; a socket.
 			return None
 		raise
+	if not stat.S_ISREG(os.fstat(opened).st_mode):
+		os.close(opened)
+		return None
 	with os.fdopen(opened, "rb") as data:
-		if not stat.S_ISREG(os.fstat(opened).st_mode):
-			return None
 		return hashlib.file_digest(data, lambda: hashlib.md5(usedforsecurity=False)).hexdigest()
 
 

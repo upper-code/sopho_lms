@@ -318,10 +318,11 @@ A new file is not read for this. Where the upload took over the address of an ex
 A different content alone proves nothing: the framework reads some texts and pictures otherwise than they lie on the disk.
 Then the hook asks whether the `File` row the address came from is still there.
 
-What is left are the moments between the two looks. An erased file deleted before the framework's own check
-(`File.validate`) makes the upload fail with the framework's message, which names the address; try again. And if in the
-same moment a third upload takes the name and this one is rolled back, the framework deletes the file under the address,
-which is the third upload's by then.
+What is left are moments between the looks. An erased file deleted between `before_insert` and the framework's own check
+(`File.validate`) makes the upload fail with the framework's message, which names the address; try again. A rollback of
+an upload makes the framework delete the file at its address. The hooks prevent that while they judge the file and
+where the upload was given another's; but if the erased file goes and a third upload takes its name after `before_insert`,
+and this upload fails before `on_update`, the third upload's file is deleted.
 
 No file is ever replaced under its name. The next run finds a renamed file if the process dies in between. When a third
 upload took the name of a renamed file that a row may still need, both files and the record stay, and `filesLeft` counts
