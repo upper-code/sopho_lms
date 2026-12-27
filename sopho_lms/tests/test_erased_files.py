@@ -198,6 +198,27 @@ class TestErasedFiles(PrivacyFixtures):
 		self.assertEqual((self.read(privacy._file_path(new.file_url)), self.read(path)), ("my essay", "another's"))
 		self.assertFalse([name for name in os.listdir(os.path.dirname(path)) if name.startswith(erased_files.DRAFT)])
 
+	def test_a_file_that_goes_while_the_upload_looks_at_it_is_written_again(self):
+		doc, path = self.upload()
+		real = erased_files._digest
+
+		def digest(name):
+			if name == path and os.path.exists(path):
+				os.remove(path)
+			return real(name)
+
+		with patch.object(erased_files, "_digest", side_effect=digest):
+			new = self.upload_again(doc, lambda: None)
+		self.assertEqual((new.file_url, self.read(path)), (doc.file_url, "my essay"))
+
+	def test_addresses_are_compared_as_the_disk_does(self):
+		doc, _path = self.upload()
+		other = doc.file_url.replace("essay", "ESSAY")
+		frappe.db.set_value("File", doc.name, {"file_url": other, "thumbnail_url": other, "content_hash": "x"})
+		self.assertFalse(erased_files._named(doc.file_url))
+		self.assertTrue(erased_files._is_for_others(doc.file_url, "x"))
+		self.assertFalse(erased_files._is_for_others(other, "x"))
+
 	def test_a_copied_attachment_whose_file_went_is_refused(self):
 		doc, path = self.upload()
 		copy = doc.create_attachment_copy("LMS Course", self.course, ignore_permissions=True)
@@ -246,6 +267,9 @@ class TestErasedFiles(PrivacyFixtures):
 		aside = self.aside(sub, path)
 		os.rename(path, aside)
 		os.utime(aside)
+		# Not handed over with the company's data, and not hidden either.
+		url = f"/files/{os.path.basename(aside)}"
+		self.assertEqual(erased_files.awaiting()[url], "unclear")
 		self.delete_recorded_files()
 		self.assertTrue(os.path.exists(path))
 		self.assertEqual(len(self.rows(sub)), 1)

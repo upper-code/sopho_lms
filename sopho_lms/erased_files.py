@@ -176,15 +176,17 @@ def keep_uploaded_file(doc, method=None):
 	if content:
 		content = content.encode() if isinstance(content, str) else content
 		digest = hashlib.md5(content, usedforsecurity=False).hexdigest()
-		if _exists(path) and _digest(path) == digest:
+		if _digest(path) == digest:
 			return
+		url = doc.file_url
 		if not _write(content, path):
-			folder, _slash, name = doc.file_url.rpartition("/")
+			folder, _slash, name = url.rpartition("/")
 			stem, extension = os.path.splitext(name)
 			url = f"{folder}/{stem[:60]}{frappe.generate_hash(length=10)}{extension}"
 			if not _write(content, _path(url)):
 				raise FileExistsError(errno.EEXIST, "no free name for the upload")
-			doc.db_set({"file_url": url, "thumbnail_url": None}, update_modified=False)
+		# The thumbnail went with the file; what has its name now is another's.
+		doc.db_set({"file_url": url, "thumbnail_url": None}, update_modified=False)
 	elif not doc.flags.ignore_validate and (not _exists(path) or (new and _is_anothers(doc, path))):
 		frappe.throw(_("File {0} does not exist").format(doc.file_url), OSError)
 
@@ -194,10 +196,11 @@ def _is_anothers(doc, path: str) -> bool:
 	row says, and the row it was copied from is gone."""
 	if not doc.content_hash or _digest(path) == doc.content_hash:
 		return False
-	return not frappe.db.sql(
-		"select 1 from `tabFile` where `file_url` = %s and `content_hash` = %s and `name` != %s limit 1 lock in share mode",
+	others = frappe.db.sql_list(
+		"select `file_url` from `tabFile` where `file_url` = %s and `content_hash` = %s and `name` != %s lock in share mode",
 		(doc.file_url, doc.content_hash, doc.name),
 	)
+	return doc.file_url not in others
 
 
 def left(subject: str | None = None) -> int | None:
@@ -273,10 +276,12 @@ def awaiting() -> dict[str, str]:
 	for row in frappe.db.sql(f"select `name`, `file`, `mark` from `tab{ERASED_FILE}`", as_dict=True):
 		url = _decoded(row.file)
 		named = _named(url, lock="")
-		found[_aside_url(url, row.name)] = "unclear" if named else "erased"
-		if not named:
-			path = _path(url)
-			found[url] = "erased" if path and _is_marked(path, row.mark) else "unclear"
+		for address in (url, _aside_url(url, row.name)):
+			path = _path(address)
+			if not named:
+				found[address] = "erased" if path and _is_marked(path, row.mark) else "unclear"
+			elif address != url:
+				found[address] = "unclear"
 	return found
 
 
@@ -339,10 +344,14 @@ def _aside(path: str, name: str) -> str:
 
 def _put_back(moved: str, path: str) -> bool:
 	"""The file under its name again. False when another file has the name: both stay as they are."""
-	if not _publish(moved, path):
-		if _digest(path) != _digest(moved):
+	while not _publish(moved, path):
+		there = _digest(path)
+		if there == _digest(moved):
+			os.unlink(moved)
+			return True
+		if there:
 			return False
-		os.unlink(moved)
+		# It went meanwhile: the name is free again.
 	return True
 
 
@@ -354,6 +363,7 @@ def _publish(source: str, path: str) -> bool:
 		return False
 	except OSError:
 		# A file system without hard links: the name is taken by an empty file, which the file then replaces.
+		# Not at once: a kill between the two leaves the empty one, and the source where it was.
 		try:
 			open(path, "xb").close()
 		except FileExistsError:
@@ -395,7 +405,7 @@ def _named(url: str, lock: str = " lock in share mode") -> bool:
 def _is_for_others(url: str, digest: str) -> bool:
 	"""Whether every File row that names the address is for another content. Not when a row cannot tell: a
 	thumbnail's, or one without the hash."""
-	if frappe.db.sql("select 1 from `tabFile` where `thumbnail_url` = %s limit 1 lock in share mode", (url,)):
+	if url in frappe.db.sql_list("select `thumbnail_url` from `tabFile` where `thumbnail_url` = %s lock in share mode", (url,)):
 		return False
 	rows = frappe.db.sql("select `file_url`, `content_hash` from `tabFile` where `file_url` = %s lock in share mode", (url,))
 	return all(content_hash and content_hash != digest for file_url, content_hash in rows if file_url == url)
@@ -440,9 +450,13 @@ def _is_marked(path: str, mark: str) -> bool:
 	return found.st_mtime_ns // second == int(changed) // second and bool(digest) and _digest(path) == digest
 
 
-def _digest(path: str) -> str:
-	"""As the framework's File.content_hash."""
-	with open(path, "rb") as data:
+def _digest(path: str) -> str | None:
+	"""As the framework's File.content_hash; None when the file is not there."""
+	try:
+		data = open(path, "rb")
+	except FileNotFoundError:
+		return None
+	with data:
 		return hashlib.file_digest(data, lambda: hashlib.md5(usedforsecurity=False)).hexdigest()
 
 

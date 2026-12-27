@@ -305,13 +305,17 @@ own row is there. Both sides therefore look twice:
 
 No file is ever replaced under its name. The next run finds a renamed file if the process dies in between. When a third
 upload took the name of a renamed file that a row may still need, both files and the record stay, and `filesLeft` counts
-it: give the renamed file a name of its own and correct the row. So `filesLeft` 0 means that the duty is done: a file
-that somebody else uploaded with the same content stays, and is theirs.
+it: give the renamed file a name of its own and correct the row. The same is left, with an empty file under the name, by
+a kill while a file is put back on a file system without hard links. An upload killed while it writes its content again
+leaves no row, only orphans for `sweep_orphan_files`: `.sopho-upload-<random>`, and there also the empty file.
+
+`filesLeft` 0 means that the duty is done: a file that somebody else uploaded with the same content stays, and is theirs.
 
 **Copies of the site.** The record comes back with a database from before the deletion. Beside the files of that copy
 the file is deleted; beside newer files, one uploaded under the same name since is another file and stays, and
 `filesLeft` counts it until you run `sweep_orphan_files`. A copy tool must keep the files' times, at least in seconds
-(the framework's backup does; the content is compared then as well). Without them the file stays and is counted.
+(the framework's backup does; with whole seconds the content is compared as well); without them the file stays and is counted. A different file with the same size and the same time to
+the fraction of a second is taken for the erased one.
 
 **Privacy.** An address may name a person. It is kept in base64, because the steps above would rewrite it, and only
 until the file is gone. No role reads the table; it is in no export, search or report. `info()` gives a number and an
