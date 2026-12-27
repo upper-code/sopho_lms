@@ -89,6 +89,7 @@ doc_events = {
 	# the company (privacy_requests.py, the page /sopho/privacy).
 	# An upload whose file an erasure deleted at the same moment (erased_files.py).
 	"File": {
+		"before_insert": "sopho_lms.erased_files.remember_uploaded_file",
 		"on_update": "sopho_lms.erased_files.keep_uploaded_file",
 	},
 	"Personal Data Deletion Request": {

@@ -94,9 +94,9 @@ The app only reports; it does not stop a site that has problems. Let real people
 `ownerPolicyProblems`, `egressProblems`, `privacyProblems` and `connector.problems` are the number 0 and `privacyOpen`
 is an empty list. Look again after every update: a new version may find something new on a site that is already in use.
 
-`erasedFiles.left` above 0 is no reason to keep a site closed: the daily job completes it. When a file could not be
-deleted for two days, or the job is stopped, it counts in `privacyProblems` as well: mend the folder's permissions or the
-job, then run `apply_markers` with an empty list, or repeat the erasure.
+`erasedFiles.left` above 0 is no reason to keep a site closed: the daily job completes it, also after a long suspension.
+When the deletion has failed over two days, or the job is stopped or does nothing, it counts in `privacyProblems` as well:
+mend the folder's permissions, [the link among the files](privacy.md#files-on-disk) or the job, then run `apply_markers` with an empty list, or repeat the erasure.
 
 `retentionLate` is different. After a long suspension or a restore of an old copy the daily jobs are late until their
 next run. Give them a day or two; raise an alarm if the number stays. When something else is wrong with the scheduler,

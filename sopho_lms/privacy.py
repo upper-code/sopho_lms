@@ -1055,8 +1055,9 @@ def _export_company(directory: str, folders: dict, missed: set) -> dict:
 	with open(os.path.join(directory, "data", "User.json"), "w", encoding="utf-8") as out:
 		json.dump([_plain(user) for user in users], out, ensure_ascii=False, indent=1, sort_keys=True)
 	counts["User"] = len(users)
+	listed = frozenset(missed)
 	copied = {"files": 0, "bytes": 0}
-	skipped = {"links": 0, "special": 0, "vanished": 0, "changed": 0, "unclear": 0, "erased": 0}
+	skipped = {"links": 0, "special": 0, "vanished": 0, "missing": 0, "changed": 0, "unclear": 0, "erased": 0}
 	awaiting = erased_files.awaiting()
 	for kind, folder in folders.items():
 		if folder is None:
@@ -1064,6 +1065,9 @@ def _export_company(directory: str, folders: dict, missed: set) -> dict:
 			continue
 		_copy_files(folder, os.path.join(directory, "files", kind), _FILES_PREFIX[kind], awaiting, copied, skipped, missed)
 	skipped["vanished"] += len(missed)
+	# The files that File rows name and the disk has not, neither when the export began nor now.
+	urls = frappe.db.sql_list("select `file_url` from `tabFile` where ifnull(`is_folder`, 0) = 0 and `file_url` is not null")
+	skipped["missing"] = len(erased_files.missing(urls) - listed)
 	# An erased person's file waiting for its deletion is left out on purpose: it is not the company's.
 	complete = not any(count for what, count in skipped.items() if what != "erased")
 	content = {"doctypes": counts, **copied, "skipped": skipped, "complete": complete}
@@ -1263,7 +1267,6 @@ def _erase_profile_1(user: str, counts: dict, former, subject) -> dict:
 	frappe.clear_cache(user=user)
 	for key in ("enabled_users", "users_for_mentions"):
 		frappe.cache.delete_key(key)
-	_after_erasure_commit()
 	# What waits in the site's Redis to be written into the database later (the global search's
 	# queue, deferred inserts -- an Error Log with the session's user and form, an Access Log, a
 	# Route History) or keeps an address in a key's name (the rate limits): now and again after the
@@ -1281,19 +1284,22 @@ def _erase_profile_1(user: str, counts: dict, former, subject) -> dict:
 		purge_job_records(site, exact, pattern)
 
 	frappe.db.after_commit.add(after_commit)
+	# After it: a run killed at the files leaves records of them, but the person's identifiers are
+	# known only here.
+	_after_erasure_commit()
 	return report
 
 
 def _after_erasure_commit():
-	"""After the erasure's commit (once per transaction, however many subjects it erased): the files
-	recorded for deletion, of an earlier erasure too (erased_files.py); then every
+	"""After the erasure's commit (once per transaction, however many subjects it erased): every
 	cache of the site cleared -- other users' boot info and lists may hold the person's name -- and
 	the site's SQLite search indexes (LMS's learning.db: the courses' and batches' owner and text)
 	dropped and rebuilt in the background from the erased database (Frappe's scheduler builds a
-	missing one too). Nothing when the erasure is rolled back."""
-	erased_files.delete_after_commit()
+	missing one too); last the files recorded for deletion, of an earlier erasure too
+	(erased_files.py). Nothing when the erasure is rolled back."""
 	if _after_erasure not in frappe.db.after_commit._functions:
 		frappe.db.after_commit.add(_after_erasure)
+	erased_files.delete_after_commit()
 
 
 SEARCH_BUILD_WAIT = 120
@@ -1346,13 +1352,18 @@ def drop_search_indexes() -> int:
 	return removed
 
 
+def error_code(error: Exception) -> str:
+	"""An error for a log: its class and code. Its text and Frappe's traceback, with the frames' locals, may
+	carry a file's path or a person's address."""
+	code = getattr(error, "errno", None) or next((arg for arg in error.args[:1] if isinstance(arg, int)), "")
+	return f"{type(error).__name__} {code}".strip()
+
+
 def _log_after_commit(title: str, error: Exception | None = None):
 	"""An Error Log from a callback after the erasure's commit: queued (defer_insert -- Frappe's
 	scheduler writes it), since the operator's command ends its connection without another commit;
-	the message is the error's class and code alone -- Frappe's default, the traceback with its
-	frames' locals, would carry a file's path and the person's address."""
-	detail = f"{type(error).__name__} {getattr(error, 'errno', '') or ''}".strip() if error else "-"
-	frappe.log_error(title=title, message=detail, defer_insert=True)
+	the message is error_code alone."""
+	frappe.log_error(title=title, message=error_code(error) if error else "-", defer_insert=True)
 
 
 def payment_retention_years() -> int:
@@ -1536,8 +1547,12 @@ def expire_archived_payments() -> int:
 	# deletes, the files on disk after the commit.
 	counts, files = {}, set()
 	_delete_rows(ARCHIVE, names, counts, files)
-	for name in sorted(files):
-		_delete_file(name)
+	try:
+		for name in sorted(files):
+			_delete_file(name)
+	except Exception as error:
+		# Frappe logs a failed job with its traceback, where the file's address would be.
+		raise PrivacyFault(f"an archived payment's attachment could not be deleted: {error_code(error)}") from None
 	return len(names)
 
 
@@ -2052,18 +2067,18 @@ def _delete_file(name: str, subject: str | None = None) -> int:
 	on disk -- unless another File row names the same file (Frappe's own rule), as the rows are then
 	(erased_files.py). 1 when deleted."""
 	row = frappe.db.sql(
-		"select `file_url`, `thumbnail_url`, ifnull(`is_folder`, 0), `content_hash` from `tabFile` where `name` = %s for update",
+		"select `file_url`, `thumbnail_url`, ifnull(`is_folder`, 0) from `tabFile` where `name` = %s for update",
 		(name,),
 	)
 	if not row or row[0][2]:
 		return 0
-	url, thumbnail, _folder, digest = row[0]
+	url, thumbnail, _folder = row[0]
 	frappe.db.sql("delete from `tabFile` where `name` = %s", (name,))
 	if _table_exists("__global_search"):
 		frappe.db.sql("delete from `__global_search` where `doctype` = 'File' and `name` = %s", (name,))
 	# Looked at now, too: the erasure's later steps rewrite the person's address in the rows that stay.
 	if url and not erased_files._named(url):
-		erased_files.record(url, subject, digest)
+		erased_files.record(url, subject)
 	if thumbnail and not erased_files._named(thumbnail):
 		erased_files.record(thumbnail, subject)
 	return 1

@@ -227,10 +227,13 @@ def _read(name: str, read):
 		value = read()
 		frappe.db.release_savepoint(savepoint)
 		return value
-	except Exception:
+	except Exception as error:
+		from sopho_lms import privacy
+
 		try:
 			frappe.db.rollback(save_point=savepoint)
 		except Exception:
 			pass
-		frappe.log_error(title=f"sopho_lms: the {name} check of the readiness card failed")
+		# Not the traceback, Frappe's default: it may hold the path of an erased person's file.
+		frappe.log_error(title=f"sopho_lms: the {name} check of the readiness card failed", message=privacy.error_code(error))
 		return None

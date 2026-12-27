@@ -1550,6 +1550,138 @@ class TestErasedFiles(NoNetwork, IntegrationTestCase):
 		self.assertTrue(os.path.exists(self.path))
 		self.assertEqual(self.recorded(), 0)
 
+	def insert_again(self, reached: str, meanwhile):
+		"""File.insert of the same content by a transaction that began before the erasure, so that the framework
+		gives it the erased File's address; meanwhile runs here while it stands after the named hook."""
+		site, result, errors = frappe.local.site, [], []
+		began, erased, stands, go = (threading.Event() for _event in range(4))
+		real = getattr(erased_files, reached)
+
+		def hook(doc, method=None):
+			real(doc)
+			if threading.current_thread() is thread:
+				stands.set()
+				go.wait(TIMEOUT)
+
+		def run():
+			try:
+				frappe.init(site=site)
+				frappe.connect()
+				try:
+					frappe.set_user("Administrator")
+					frappe.db.sql("select count(*) from `tabFile`")
+					began.set()
+					erased.wait(TIMEOUT)
+					doc = frappe.get_doc({"doctype": "File", "file_name": f"again-{self.key}.txt", "content": self.key, "is_private": 1}).insert()
+					frappe.db.commit()  # nosemgrep
+					result.append((doc.name, doc.file_url))
+				finally:
+					frappe.destroy()
+			except Exception as error:
+				errors.append(error)
+				stands.set()
+
+		# The File row again, committed, then the upload's snapshot, then the erasure.
+		doc = frappe.get_doc({"doctype": "File", "file_name": f"race-{self.key}.txt", "content": self.key, "is_private": 1}).insert()
+		self.url, self.path = doc.file_url, doc.get_full_path()
+		frappe.db.commit()  # nosemgrep
+		thread = threading.Thread(target=run)
+		with patch.object(erased_files, reached, side_effect=hook):
+			thread.start()
+			self.assertTrue(began.wait(TIMEOUT))
+			privacy._delete_file(doc.name)
+			frappe.db.after_commit.reset()
+			frappe.db.commit()  # nosemgrep
+			erased.set()
+			self.assertTrue(stands.wait(TIMEOUT))
+			try:
+				meanwhile(go)
+			finally:
+				go.set()
+			thread.join(TIMEOUT)
+		self.assertEqual(errors, [])
+		((name, url),) = result
+		frappe.db.rollback()
+		self.addCleanup(self.forget, name, frappe.get_doc("File", name).get_full_path())
+		return url
+
+	def forget(self, name, path):
+		frappe.db.sql("delete from `tabFile` where `name` = %s", (name,))
+		frappe.db.commit()  # nosemgrep
+		if os.path.exists(path):
+			os.remove(path)
+
+	def content(self, url=None):
+		with open(privacy._file_path(url or self.url)) as data:
+			return data.read()
+
+	def test_a_real_upload_that_was_given_the_erased_address(self):
+		erased_files.delete_recorded()
+		# After its insert, not committed: the deletion waits for it.
+		url = self.insert_again("keep_uploaded_file", lambda go: (threading.Timer(HOLD_SECONDS, go.set).start(), erased_files.delete_recorded()))
+		self.assertEqual((url, self.content(), self.recorded()), (self.url, self.key, 0))
+
+	def test_a_real_upload_whose_file_goes_before_its_insert(self):
+		erased_files.delete_recorded()
+		inserted = threading.Event()
+		real = frappe.model.document.Document.db_insert
+
+		def insert(document, *args, **kwargs):
+			if document.doctype == "File" and threading.current_thread() is not threading.main_thread():
+				# The framework has looked at the disk for the last time; the deletion runs whole before the row.
+				gone.append(run_deletion())
+			answer = real(document, *args, **kwargs)
+			inserted.set()
+			return answer
+
+		def run_deletion():
+			wanted.set()
+			return done.wait(TIMEOUT)
+
+		gone, wanted, done = [], threading.Event(), threading.Event()
+
+		def meanwhile(go):
+			go.set()
+			self.assertTrue(wanted.wait(TIMEOUT))
+			erased_files.delete_recorded()
+			self.assertFalse(os.path.exists(self.path))
+			done.set()
+
+		with patch.object(frappe.model.document.Document, "db_insert", autospec=True, side_effect=insert):
+			url = self.insert_again("remember_uploaded_file", meanwhile)
+		self.assertEqual((gone, inserted.is_set()), ([True], True))
+		self.assertEqual((url, self.content(), self.recorded()), (self.url, self.key, 0))
+
+	def test_a_real_upload_whose_address_another_file_took(self):
+		"""Deleted, and the name taken, between the framework's look and the hook's: told by the size, and by
+		the row being gone for everybody but this upload's snapshot."""
+		erased_files.delete_recorded()
+		real = erased_files.remember_uploaded_file
+		looked, taken = threading.Event(), threading.Event()
+
+		def remember(doc, method=None):
+			if threading.current_thread() is not threading.main_thread():
+				looked.set()
+				taken.wait(TIMEOUT)
+			real(doc)
+
+		def meanwhile(go):
+			go.set()
+
+		def take():
+			looked.wait(TIMEOUT)
+			with open(self.path, "w") as out:
+				out.write("another's file")
+			taken.set()
+
+		other = threading.Thread(target=take)
+		with patch.object(erased_files, "remember_uploaded_file", side_effect=remember):
+			other.start()
+			url = self.insert_again("keep_uploaded_file", meanwhile)
+		other.join(TIMEOUT)
+		self.assertNotEqual(url, self.url)
+		self.assertEqual((self.content(), self.content(url)), ("another's file", self.key))
+
 	def test_an_upload_that_is_rolled_back_keeps_nothing(self):
 		started = threading.Event()
 		thread, errors = self.upload(HOLD_SECONDS, False, started)

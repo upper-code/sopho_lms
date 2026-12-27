@@ -9,7 +9,8 @@
   "subject",
   "file",
   "mark",
-  "attempts"
+  "first_failure",
+  "last_failure"
  ],
  "fields": [
   {
@@ -32,20 +33,27 @@
    "fieldtype": "Data",
    "label": "Mark",
    "read_only": 1,
-   "description": "The file's size, time of its last change (nanoseconds) and MD5 when it was erased: another file under the same name is not deleted."
+   "description": "The file's size, time of its last change (nanoseconds) and MD5 when it was erased: another file under the same name is not deleted. Or: link."
   },
   {
-   "fieldname": "attempts",
-   "fieldtype": "Int",
-   "label": "Attempts",
+   "fieldname": "first_failure",
+   "fieldtype": "Datetime",
+   "label": "First Failure",
    "read_only": 1,
-   "description": "Runs that could not delete the file."
+   "description": "When a run first could not delete the file."
+  },
+  {
+   "fieldname": "last_failure",
+   "fieldtype": "Datetime",
+   "label": "Last Failure",
+   "read_only": 1,
+   "description": "When a run last could not delete it."
   }
  ],
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-27 18:00:00.000000",
+ "modified": "2026-12-27 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Sopho LMS",
  "name": "Sopho Erased File",

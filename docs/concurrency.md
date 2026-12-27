@@ -161,8 +161,12 @@ Deleting the recorded files (`erased_files.delete_recorded`) runs under READ COM
 4. the record is deleted.
 
 An erasure takes `File` rows, then only inserts new records, so the two make no cycle. An upload takes no record: it
-inserts its row, then reads the file on the disk (`keep_uploaded_file`), which may go at that very moment. The deletion takes the file away, then looks at the rows.
+inserts its row, then looks at the file on the disk again (`keep_uploaded_file`), which may go at that very moment. The deletion takes the file away, then looks at the rows.
 Whichever is first, one of them sees the other; no lock covers the framework's own look at the disk before the insert.
+
+An ordinary upload takes no lock for this. Only when the file on the disk has another size than its row says
+(`remember_uploaded_file`) does it read, before its insert, the `File` rows its address came from: shared, by primary key,
+so that uploads which take over one address do not wait for each other's rows.
 
 The numbering counter of an address (`tabSeries`, `privacy._series_of`) is taken before the addresses, in the order of
 an address's insert.

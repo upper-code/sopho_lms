@@ -10,9 +10,12 @@ behaviour. The connector interface, the erase profiles and the capabilities of t
   one is completed by a repeat of the erasure, by `apply_markers`, `sweep_orphan_files` or a new daily job; an upload that
   has taken the name since is never deleted, and one that shares the erased file's content keeps it. `erase_subject` and `apply_markers` answer `filesLeft`, `info()` has
   `erasedFiles`. Needs a migrate.
-- `export_company` says what it did not copy (`skipped`, `complete`, in the manifest too) and refuses a site whose files
+- `export_company` says what it did not copy and which files of its `File` rows are not on the disk (`skipped`,
+  `complete`, in the manifest too) and refuses a site whose files
   folder is a symbolic link (`filesFolderIsLink`). A file removed while it runs no longer fails it.
-- Erasing no longer deletes the target of a symbolic link inside the files folders.
+- Erasing no longer deletes the target of a symbolic link inside the files folders; the file is counted in `filesLeft`
+  until the operator has dealt with the link.
+- A failed part of `info()` is logged by the error's class and code, without the traceback.
 
 ## [0.1.0] - 2026-12-27
 

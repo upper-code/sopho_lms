@@ -12,23 +12,27 @@ sweep_orphan_files, and daily.
 
 A row must never delete a file that is someone's again. Before the deletion:
 - the file on disk is the one that was erased: its size and time of change are the row's mark, with a
-  hash for a copy that kept whole seconds only. An upload under the freed name is another file;
+  hash for a copy that cut the time short. An upload under the freed name is another file;
 - no File row names it (file_url, thumbnail_url).
 
 The framework stores equal contents once: an upload may take over the erased File's address, having looked
 at the disk before its insert. No lock covers that, so both sides look twice. The deletion moves the file
 aside and reads the rows again, waiting for uncommitted ones: a file that was taken over goes back. The
-upload looks at the disk again after its insert (keep_uploaded_file, the hook of File): when the file is gone,
-or the name already another upload's, its content is written again. Whichever comes first, one of the two
-sees the other. No step replaces a file that has a name, and none deletes one it cannot tell: it stays
+upload looks at the disk again after its insert (remember_uploaded_file, keep_uploaded_file: the hooks of
+File): when the file it was given is not there any more, its content is written again. Whichever comes first,
+one of the two sees the other. No step replaces a file that has a name, and none deletes one it cannot tell: it stays
 recorded.
 
 A file with another mark that no row names may be an upload in progress or an orphan: it stays, and
 so does the row, until a File row names it or sweep_orphan_files deletes it.
 
+A link among the files is never touched nor followed. An address that is one, or leads through one, is
+recorded all the same (the mark LINK, which no file fits): counted until the operator has settled it.
+
 The address may name a person. It is in base64, because the erasure's steps through every text column
 would otherwise rewrite it; no role reads the doctype, `privacy.export_company` leaves it out, and
-no log, report or error holds an address."""
+no log of the site, report or answer holds an address: an error is logged by its class and code alone
+(privacy.error_code). The operator's command prints its traceback, with the path, to stderr."""
 
 import base64
 import contextlib
@@ -40,7 +44,7 @@ import stat
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, now_datetime
+from frappe.utils import add_days, add_to_date, cint, now_datetime
 
 ERASED_FILE = "Sopho Erased File"
 DAILY_JOB = "sopho_lms.erased_files.delete_recorded"
@@ -49,37 +53,38 @@ DAILY_JOB = "sopho_lms.erased_files.delete_recorded"
 ASIDE = ".sopho-erased-"
 # The name of an upload's file while it is written again.
 DRAFT = ".sopho-upload-"
+# The mark of an address that is a link or leads through one.
+LINK = "link"
+# How often a run tries to give a file its name back.
+PUT_BACK_TRIES = 3
 # A run gives up after so many files whose rows it could not read (each may have waited for a lock).
 FAULTS = 3
-# A file that could not be deleted for so many days is a problem of privacy.check().
+# A file whose deletion has failed over so many days is a problem of privacy.check().
 OVERDUE_DAYS = 2
+# The daily job is done after so many hours at most; until then check() does not judge its last run.
+RUN_HOURS = 1
 
 
-def record(url, subject: str | None = None, digest: str | None = None):
+def record(url, subject: str | None = None):
 	"""In the transaction that deletes the File row: the file at this address is to be deleted after the
-	commit. digest: the content's MD5, the framework's content_hash, when it is known. Nothing for a file
-	that is not there, and for what is no regular file of the site's file folders (a link, a path out of
-	them). One that cannot be looked at is a fault: the erasure would promise what nobody can keep. Without
-	the table (a database from before it, not migrated yet) the duty lives in this process alone, as long
-	as it does."""
-	path = _path(url)
+	commit. Its mark is read from the disk, the MD5 too: the File row's hash may be of another reading of it.
+	A link, or an address through one, is recorded as such. Nothing for a file that is not there, for what is
+	neither a file nor a link, and outside the site's file folders. One that cannot be looked at is a fault:
+	the erasure would promise what nobody can keep. Without the table (a database from before it, not
+	migrated yet) the duty lives in this process alone, as long as it does."""
+	path = _address(url)
 	if not path:
 		return
-	try:
-		found = os.lstat(path)
-	except (FileNotFoundError, NotADirectoryError):
-		return
-	except OSError as error:
-		if error.errno == errno.ENAMETOOLONG:
-			return
-		raise
-	if not stat.S_ISREG(found.st_mode):
-		return
-	if not digest:
-		# A thumbnail, or a File row without the hash.
+	if _is_linked(path):
+		there = True
 		with contextlib.suppress(OSError):
-			digest = _digest(path)
-	entry = frappe._dict(name=frappe.generate_hash(length=20), url=url, mark=f"{found.st_size}:{found.st_mtime_ns}:{digest or ''}")
+			there = not _is_gone(path)
+		mark = LINK if there else None
+	else:
+		mark = _mark(path)
+	if not mark:
+		return
+	entry = frappe._dict(name=frappe.generate_hash(length=20), url=url, mark=mark)
 	if _has_table():
 		now = now_datetime()
 		frappe.db.sql(
@@ -93,9 +98,12 @@ def record(url, subject: str | None = None, digest: str | None = None):
 
 
 def delete_after_commit():
-	"""Once per transaction, however many files and subjects; nothing when it is rolled back."""
-	if delete_recorded not in frappe.db.after_commit._functions:
-		frappe.db.after_commit.add(delete_recorded)
+	"""Once per transaction, however many files and subjects, and after every callback there is by now: what
+	they do cannot be repeated (privacy._erase_profile_1), this can. Nothing when it is rolled back."""
+	callbacks = frappe.db.after_commit
+	with contextlib.suppress(ValueError):
+		callbacks._functions.remove(delete_recorded)
+	callbacks.add(delete_recorded)
 
 
 def delete_recorded():
@@ -120,8 +128,8 @@ def delete_recorded():
 		frappe.db.sql("set session transaction isolation level read committed")
 		_end_transaction()
 		faults = 0
-		# Those that failed before come last: they hold up nobody.
-		for name in frappe.db.sql_list(f"select `name` from `tab{ERASED_FILE}` order by `attempts`, `creation`, `name`"):
+		# Those that failed come last, the latest failure at the end: they hold up nobody.
+		for name in frappe.db.sql_list(f"select `name` from `tab{ERASED_FILE}` order by `last_failure`, `creation`, `name`"):
 			try:
 				# Two runs at once: the second waits here, and finds the row gone.
 				rows = frappe.db.sql(
@@ -130,11 +138,11 @@ def delete_recorded():
 				if rows and _complete(frappe._dict(rows[0], url=_decoded(rows[0].file))):
 					frappe.db.sql(f"delete from `tab{ERASED_FILE}` where `name` = %s", (name,))
 				elif rows:
-					_count_attempt(name)
+					_note_failure(name)
 			except Exception as error:
 				failure = error
 				_end_transaction("rollback")
-				_count_attempt(name)
+				_note_failure(name)
 				# Not the file but its rows: a lock that is held may hold the next ones up as well.
 				faults += not isinstance(error, OSError)
 			_end_transaction()
@@ -156,51 +164,88 @@ def delete_recorded():
 			privacy._log_after_commit("sopho_lms: an erased file could not be removed", failure)
 
 
-def _count_attempt(name: str):
-	frappe.db.sql(f"update `tab{ERASED_FILE}` set `attempts` = `attempts` + 1 where `name` = %s", (name,))
+def _note_failure(name: str):
+	now = now_datetime()
+	frappe.db.sql(
+		f"update `tab{ERASED_FILE}` set `first_failure` = ifnull(`first_failure`, %s), `last_failure` = %s where `name` = %s",
+		(now, now, name),
+	)
+
+
+def remember_uploaded_file(doc, method=None):
+	"""File, before_insert: after the framework has written the row's file, or found one of equal content
+	(or of the attachment that is copied), which file that is."""
+	path = _path(doc.file_url) if not doc.is_folder else None
+	found = _identity(path) if path else None
+	# Found, then deleted, and the name taken by another upload, all before this look: the size tells it
+	# without reading the file. It differs in good order too (a text or a picture that the framework reads
+	# otherwise than it lies on the disk), so then the rows decide.
+	if found and found[2] != cint(doc.file_size) and _source_went(doc):
+		found = None
+	doc.flags.uploaded_file_seen = found
+
+
+def _source_went(doc) -> bool:
+	"""Whether the File rows the framework took the address from are gone by now. By their names: a locking
+	read of the address would wait for other uploads that take it over too."""
+	rows = frappe.db.sql("select `name`, `file_url` from `tabFile` where `file_url` = %s limit 20", (doc.file_url,))
+	names = [name for name, url in rows if url == doc.file_url]
+	if not names:
+		return bool(doc.flags.copy_from_existing_file)
+	return not frappe.db.sql("select `name` from `tabFile` where `name` in %s lock in share mode", (names,))
 
 
 def keep_uploaded_file(doc, method=None):
-	"""File, on_update: the address this row was given had the file when the framework looked, before the
-	row was written. If the file was deleted in between (_complete), the upload's content is written again;
-	if another upload has the name since, under a name of its own. A row without content (a copied
-	attachment) is refused, as the framework refuses one whose file is not there."""
-	path = _path(doc.file_url) if not doc.is_folder else None
+	"""File, on_update: an erased file may be deleted between the framework's look at the disk and the
+	insert (_complete). If the file remembered before the insert is not there any more, the upload's content
+	is written again; if another upload has the name since, under a name of its own. A row without content (a
+	copied attachment) is refused, as the framework refuses one whose file is not there. The errors name no
+	address: the framework logs them."""
+	try:
+		kept = bool(doc.is_folder) or _keep(doc)
+	except OSError as error:
+		raise OSError(error.errno, error.strerror) from None
+	if not kept:
+		frappe.throw(_("The attached file no longer exists. Attach it again."), OSError)
+
+
+def _keep(doc) -> bool:
+	path = _path(doc.file_url)
 	if not path:
-		return
-	new = doc.flags.in_insert
+		return True
+	if not doc.flags.in_insert:
+		return bool(doc.flags.ignore_validate) or _exists(path)
 	thumbnail = _path(doc.thumbnail_url)
-	if new and thumbnail and not _exists(thumbnail):
+	if thumbnail and not _exists(thumbnail):
 		doc.db_set("thumbnail_url", None, update_modified=False)
-	content = getattr(doc, "_content", None) if new else None
-	if content:
-		content = content.encode() if isinstance(content, str) else content
-		digest = hashlib.md5(content, usedforsecurity=False).hexdigest()
-		if _digest(path) == digest:
-			return
-		url = doc.file_url
-		if not _write(content, path):
-			folder, _slash, name = url.rpartition("/")
-			stem, extension = os.path.splitext(name)
-			url = f"{folder}/{stem[:60]}{frappe.generate_hash(length=10)}{extension}"
-			if not _write(content, _path(url)):
-				raise FileExistsError(errno.EEXIST, "no free name for the upload")
-		# The thumbnail went with the file; what has its name now is another's.
-		doc.db_set({"file_url": url, "thumbnail_url": None}, update_modified=False)
-	elif not doc.flags.ignore_validate and (not _exists(path) or (new and _is_anothers(doc, path))):
-		frappe.throw(_("File {0} does not exist").format(doc.file_url), OSError)
+	remembered = doc.flags.pop("uploaded_file_seen", None)
+	if remembered and _identity(path) == remembered:
+		return True
+	content = getattr(doc, "_content", None)
+	if not content:
+		return bool(doc.flags.ignore_validate)
+	content = content.encode() if isinstance(content, str) else content
+	if _digest(path) == hashlib.md5(content, usedforsecurity=False).hexdigest():
+		return True
+	url = doc.file_url
+	if not _write(content, path):
+		folder, _slash, name = url.rpartition("/")
+		stem, extension = os.path.splitext(name)
+		url = f"{folder}/{stem[:60]}{frappe.generate_hash(length=10)}{extension}"
+		if not _write(content, _path(url)):
+			raise FileExistsError(errno.EEXIST, "no free name for the upload")
+	# The thumbnail went with the file; what has its name now is another's.
+	doc.db_set({"file_url": url, "thumbnail_url": None}, update_modified=False)
+	return True
 
 
-def _is_anothers(doc, path: str) -> bool:
-	"""Whether the copied row's file went, and another upload has the name since: another content than the
-	row says, and the row it was copied from is gone."""
-	if not doc.content_hash or _digest(path) == doc.content_hash:
-		return False
-	others = frappe.db.sql_list(
-		"select `file_url` from `tabFile` where `file_url` = %s and `content_hash` = %s and `name` != %s lock in share mode",
-		(doc.file_url, doc.content_hash, doc.name),
-	)
-	return doc.file_url not in others
+def _identity(path: str) -> tuple | None:
+	"""Which file is at the path: moving it aside and back changes none of this. None when it cannot be told."""
+	try:
+		found = os.lstat(path)
+	except OSError:
+		return None
+	return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
 
 
 def left(subject: str | None = None) -> int | None:
@@ -220,16 +265,18 @@ def card() -> dict | None:
 
 def _waiting(subject: str | None = None) -> dict:
 	"""Address -> its oldest row, of the recorded files that are on the disk. (A row whose file is gone is
-	only not forgotten yet; two File rows of one file are one file.)"""
+	only not forgotten yet, and so is one of a link that is no link any more; two File rows of one file are
+	one file.)"""
 	where, values = (" where `subject` = %s", (subject,)) if subject else ("", ())
 	found = {}
 	for row in frappe.db.sql(
-		f"select `name`, `file`, `creation`, `attempts` from `tab{ERASED_FILE}`{where} order by `creation`", values, as_dict=True
+		f"select `name`, `file`, `mark`, `creation`, `first_failure`, `last_failure` from `tab{ERASED_FILE}`{where} order by `creation`", values, as_dict=True
 	):
 		url = _decoded(row.file)
-		path = _path(url)
-		if path and not _exists(path) and not _exists(_aside(path, row.name)):
-			continue
+		path = _address(url)
+		if path and not _exists(_aside(path, row.name)):
+			if _is_gone(path) or (row.mark == LINK and not _is_linked(path)):
+				continue
 		found.setdefault(url, row)
 	return found
 
@@ -239,30 +286,40 @@ def _days(since) -> int:
 
 
 def check() -> list[str]:
-	"""Files that could not be deleted for OVERDUE_DAYS, a daily job that does not try to, and access to the
-	addresses given to a role or a user. A file that no run has tried yet is otherwise only counted in the
-	card: after a long suspension the next run deletes it, no reason to keep the site closed."""
+	"""Files whose deletion has failed over OVERDUE_DAYS, a daily job that does not try to, and access to the
+	addresses given to a role or a user. Neither one failure nor age alone is a problem, only counted in the
+	card: after a long suspension the next run deletes the file, no reason to keep the site closed."""
 	if not _has_table():
 		return []
 	problems = []
-	late = [row for row in _waiting().values() if _days(row.creation) >= OVERDUE_DAYS]
-	overdue = [row for row in late if row.attempts]
-	if overdue:
+	waiting = list(_waiting().values())
+	failing = [(row.last_failure - row.first_failure).days for row in waiting if row.first_failure]
+	stuck = [days for days in failing if days >= OVERDUE_DAYS]
+	if stuck:
 		problems.append(
-			f"privacy: {len(overdue)} erased file(s) could not be deleted from the disk, the oldest for "
-			f"{_days(overdue[0].creation)} days (docs/privacy.md, Files on disk)"
+			f"privacy: {len(stuck)} erased file(s) could not be deleted from the disk, for up to "
+			f"{max(stuck)} days (docs/privacy.md, Files on disk)"
 		)
+	late = [row for row in waiting if _days(row.creation) >= OVERDUE_DAYS]
 	if late:
 		job = frappe.db.get_value("Scheduled Job Type", {"method": DAILY_JOB}, ["stopped", "last_execution"], as_dict=True)
 		if not job or job.stopped:
 			problems.append(f"privacy: {len(late)} erased file(s) wait for the scheduled job {DAILY_JOB}, which is stopped or missing")
-		elif not overdue and job.last_execution and job.last_execution > add_days(late[0].creation, OVERDUE_DAYS):
+		elif not stuck and _ran_in_vain(job.last_execution, late):
 			problems.append(f"privacy: {len(late)} erased file(s) wait although the scheduled job {DAILY_JOB} runs; see its log")
 	# The doctype names Administrator alone: without any row the framework would let System Managers in.
 	roles = {row.role for row in frappe.get_meta(ERASED_FILE).permissions}
 	if roles != {"Administrator"} or frappe.db.exists("DocShare", {"share_doctype": ERASED_FILE}):
 		problems.append(f"privacy: {ERASED_FILE} is open to a role or a user; its addresses may name erased people")
 	return problems
+
+
+def _ran_in_vain(ran, late: list) -> bool:
+	"""Whether the daily job's last run came when a file was late already, is over (the framework notes its
+	start), and left no trace: neither deleted the files nor noted a failure."""
+	if not ran or not add_days(late[0].creation, OVERDUE_DAYS) < ran < add_to_date(now_datetime(), hours=-RUN_HOURS):
+		return False
+	return not any(row.last_failure and row.last_failure > add_days(ran, -1) for row in late)
 
 
 def awaiting() -> dict[str, str]:
@@ -294,6 +351,19 @@ def aside_paths() -> set[str]:
 	return {path for path in (_path(_aside_url(_decoded(file), name)) for name, file in rows) if path}
 
 
+def missing(urls) -> set[str]:
+	"""Of these addresses, those inside the site's file folders without a file on the disk. Not one that is a
+	link or leads through one, and not one whose file is moved aside."""
+	aside = set()
+	if _has_table():
+		for name, file in frappe.db.sql(f"select `name`, `file` from `tab{ERASED_FILE}`"):
+			path = _address(_decoded(file))
+			if path and _exists(_aside(path, name)):
+				aside.add(path)
+	found = {os.path.normpath(url): _address(url) for url in urls}
+	return {url for url, path in found.items() if path and path not in aside and not _is_linked(path) and not _exists(path)}
+
+
 def is_aside(name: str) -> bool:
 	"""Whether a file's name is one that this module gives, for a while."""
 	return bool(re.fullmatch(f"(?:{re.escape(ASIDE)}|{re.escape(DRAFT)})[0-9a-f]{{20}}", name))
@@ -301,11 +371,16 @@ def is_aside(name: str) -> bool:
 
 def _complete(entry) -> bool:
 	"""Delete the entry's file. True: done, the file is gone or a File row names the address again."""
-	path = _path(entry.url)
+	path = _address(entry.url)
 	if not path:
-		# The address leads through a link now: not touched, not forgotten.
 		return False
 	moved = _aside(path, entry.name)
+	if _is_linked(path):
+		# Not touched, and not forgotten while the address leads to something.
+		return not _exists(moved) and (_is_gone(path) or _named(entry.url))
+	if entry.mark == LINK:
+		# The link is gone. What is there now is another file, whatever it holds.
+		return True
 	if _exists(moved) and _exists(path) and os.path.samefile(path, moved):
 		# A run was killed while it put the file back: one file with two names.
 		os.unlink(moved)
@@ -344,15 +419,17 @@ def _aside(path: str, name: str) -> str:
 
 def _put_back(moved: str, path: str) -> bool:
 	"""The file under its name again. False when another file has the name: both stay as they are."""
-	while not _publish(moved, path):
+	for _try in range(PUT_BACK_TRIES):
+		if _publish(moved, path):
+			return True
 		there = _digest(path)
 		if there == _digest(moved):
 			os.unlink(moved)
 			return True
 		if there:
 			return False
-		# It went meanwhile: the name is free again.
-	return True
+		# It went meanwhile, and the name is free again; or it is a link to nowhere.
+	return False
 
 
 def _publish(source: str, path: str) -> bool:
@@ -411,42 +488,78 @@ def _is_for_others(url: str, digest: str) -> bool:
 	return all(content_hash and content_hash != digest for file_url, content_hash in rows if file_url == url)
 
 
-def _path(url) -> str | None:
-	"""The file's path as the address says it; None outside the site's file folders and where a link is on
-	the way inside them."""
-	from sopho_lms import privacy
-
-	resolved = privacy._file_path(url)
-	if not resolved:
+def _address(url) -> str | None:
+	"""The path as the address says it, links not resolved; None outside the site's file folders. (A files
+	folder that is a link itself is the site's folder: the framework writes the uploads there.)"""
+	if not isinstance(url, str):
 		return None
-	folder, rest = (("private", "files"), url[len("/private/files/") :]) if url.startswith("/private/") else (("public", "files"), url[len("/files/") :])
-	# A files folder that is a link itself is the site's folder: the framework writes the uploads there.
-	path = os.path.normpath(os.path.join(os.path.realpath(frappe.get_site_path(*folder)), rest))
-	return path if path == resolved else None
+	for prefix, kind in (("/private/files/", "private"), ("/files/", "public")):
+		if url.startswith(prefix):
+			folder = os.path.realpath(frappe.get_site_path(kind, "files"))
+			path = os.path.normpath(os.path.join(folder, url[len(prefix) :]))
+			return path if path.startswith(folder + os.sep) else None
+	return None
+
+
+def _is_linked(path: str) -> bool:
+	"""Whether an _address is a link or leads through one."""
+	return os.path.islink(path) or os.path.realpath(path) != path
+
+
+def _path(url) -> str | None:
+	"""The _address, but None also where a link is on the way."""
+	path = _address(url)
+	return path if path and not _is_linked(path) else None
+
+
+def _mark(path: str) -> str | None:
+	"""What tells the regular file at the path from another; None without one. Without the hash when the file
+	cannot be read."""
+	found = _look(path)
+	if not found or not stat.S_ISREG(found.st_mode):
+		return None
+	digest = None
+	with contextlib.suppress(OSError):
+		digest = _digest(path)
+	return f"{found.st_size}:{found.st_mtime_ns}:{digest or ''}"
+
+
+def _look(path: str) -> os.stat_result | None:
+	"""What is at the path, a link not followed; None when nothing is. A folder that cannot be looked into is
+	an error, not "gone"."""
+	try:
+		return os.lstat(path)
+	except (FileNotFoundError, NotADirectoryError):
+		return None
+	except OSError as error:
+		if error.errno == errno.ENAMETOOLONG:
+			return None
+		raise
 
 
 def _exists(path: str) -> bool:
-	"""Not os.path.lexists: a folder that cannot be looked into is an error, not "gone"."""
-	try:
-		os.lstat(path)
-	except (FileNotFoundError, NotADirectoryError):
-		return False
-	return True
+	return _look(path) is not None
+
+
+def _is_gone(path: str) -> bool:
+	"""Whether nothing is at the path; not said of a linked folder that is away itself (a disk not mounted)."""
+	return not _exists(path) and (os.path.isdir(os.path.dirname(path)) or not _is_linked(path))
 
 
 def _is_marked(path: str, mark: str) -> bool:
-	"""Whether the regular file at the path is the one marked: by size and time of change. Without a
-	fraction of a second the time is a copy's, or of a coarse file system: then by the content too."""
-	try:
-		found = os.lstat(path)
-	except FileNotFoundError:
+	"""Whether the regular file at the path is the one marked: by size and time of change. Within the same
+	second, or without a fraction of it, by the content too: a copy or a coarse file system cuts the time
+	short. No file fits a mark without size and time (LINK)."""
+	found = _look(path)
+	size, _colon, rest = mark.partition(":")
+	changed, _colon, digest = rest.partition(":")
+	if not (size.isdigit() and changed.lstrip("-").isdigit()):
 		return False
-	size, changed, digest = mark.split(":")
 	second = 10**9
-	if not stat.S_ISREG(found.st_mode) or found.st_size != int(size):
+	if not found or not stat.S_ISREG(found.st_mode) or found.st_size != int(size):
 		return False
-	if found.st_mtime_ns % second:
-		return found.st_mtime_ns == int(changed)
+	if found.st_mtime_ns == int(changed) and found.st_mtime_ns % second:
+		return True
 	return found.st_mtime_ns // second == int(changed) // second and bool(digest) and _digest(path) == digest
 
 

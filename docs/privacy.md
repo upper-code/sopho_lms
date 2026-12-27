@@ -95,8 +95,8 @@ their rows are read, and the erasure finds what the queues held.
 - `jobRecordTerms` says how long the bench may keep records of background jobs: `finishedSeconds` (600 by default) and
   `failedSeconds` (604 800, seven days). Tell the person if you answer their request.
 - `filesLeft` says how many of the person's files are [still on the disk](#files-on-disk) once the command is done. It is
-  an outcome: 0 means that they are gone. Above 0, look at the folder's permissions and run the erasure again, or leave
-  it to the daily job. `null` means not known; run it again. A caller from Python always gets `null`, because the files
+  an outcome: 0 means that they are gone. Above 0, look at the folder's permissions and for [links](#files-on-disk) among
+  the files, and run the erasure again, or leave it to the daily job. `null` means not known; run it again. A caller from Python always gets `null`, because the files
   go only after its commit.
 - `archivedUntil` is the latest date an archived payment is kept to under the present term.
 
@@ -158,8 +158,9 @@ made with mode 0700).
 | `links` | symbolic links; never followed |
 | `special` | sockets, pipes, devices |
 | `vanished` | files the open site removed since the export began; also a `files` folder that the site does not have. Close the site to rule the first out |
+| `missing` | files that a `File` row names and the disk does not have, for example beside a database restored without its files. A file that several rows name counts once. One behind a link is under `links`, one removed meanwhile under `vanished`; addresses of other sites and of the apps' own assets do not count |
 | `changed` | files written to while they were copied. They are in the export, perhaps cut off |
-| `unclear` | files under the address of an erased one, or moved aside for deletion, of which it is not certain whose they are ([files on disk](#files-on-disk)). `sweep_orphan_files` on the closed site settles it |
+| `unclear` | files under the address of an erased one, or moved aside for deletion, of which it is not certain whose they are ([files on disk](#files-on-disk)). `sweep_orphan_files` on the closed site settles it for those directly in a `files` folder; one in a folder below you delete by hand |
 | `erased` | files of erased people that [wait for their deletion](#files-on-disk); left out on purpose, so they do not count against `complete` |
 
 A file or folder that cannot be read, or a full disk, is a fault (exit code 1); what was written until then is no export.
@@ -270,9 +271,10 @@ A record deleted before the commit is not brought back by a rollback.
 
 ### After the commit
 
-The site's caches are cleared. The files are deleted [from the disk](#files-on-disk). LMS's SQLite search indexes are dropped and their rebuild is queued, under the lock of their
+What reached the site's Redis queues and the bench's job records meanwhile is removed: only this run knows the person's
+identifiers. The site's caches are cleared. LMS's SQLite search indexes are dropped and their rebuild is queued, under the lock of their
 build; a build that holds the lock for more than two minutes leaves the index in place, and the clean-up is queued
-again.
+again. The files are deleted [from the disk](#files-on-disk) last: that takes the longest, and a later run completes it.
 
 ### Files on disk
 
@@ -289,19 +291,34 @@ the record. What is left is completed by the next of these:
 | no file | done: the record goes |
 | a `File` row names the address again (`file_url`, `thumbnail_url`) | done: the file is somebody's |
 | the file that was erased: the same size and time of change | deletes it |
-| another file, which no `File` row names | leaves it and the record. It may be an upload in progress. Once its row is there the record goes; otherwise it is an orphan for `sweep_orphan_files` |
-| a file it cannot delete, a lock it does not get | leaves the record, counts the attempt, and writes an Error Log without the name |
+| another file, which no `File` row names | leaves it and the record. It may be an upload in progress. Once its row is there the record goes; otherwise it is an orphan. `sweep_orphan_files` deletes one directly in a `files` folder; one in a folder below you delete by hand, and the next run drops the record |
+| a symbolic link, at the address or on the way to it | leaves it and the record, and never looks behind it to delete |
+| a file it cannot delete, a lock it does not get | leaves the record, notes the time of the first and the last failure, and writes an Error Log with the error's class and code only |
 
 A file that the erasure cannot even look at (no permission on its folder) is a fault, and nothing is erased.
+
+**Links.** An erased person's file that is a symbolic link, or lies in a linked folder, is recorded and counted in
+`filesLeft`, but this app never touches it: what a link leads to may belong to something else. Find the links
+(`find public/files private/files -type l` in the site's folder). Delete the person's file behind the link first, then
+the link itself, unless it is a folder with other files; the next run drops the record. **If you put the file itself in
+the link's place, the record goes too and the file stays**: an orphan for `sweep_orphan_files`, or for you in a folder
+below.
 
 **Uploads.** The framework stores equal contents once, so an upload may take over the erased `File`'s address before its
 own row is there. Both sides therefore look twice:
 
 - the deletion renames the file to `.sopho-erased-<record>` in its folder, then reads the rows again, waiting for
   uncommitted ones. A file that was taken over gets its name back;
-- the upload looks at the disk again after its insert (`keep_uploaded_file`, the `on_update` of `File`). If the file has
-  gone, its content is written again; if the name is another upload's by then, under a new name. A copied attachment,
-  which has no content, is refused.
+- the upload remembers which file it was given (`remember_uploaded_file`, the `before_insert` of `File`: device, inode,
+  size, time) and looks again after its insert (`keep_uploaded_file`, the `on_update`). The same file: nothing more to
+  do, and its content is not read. If it has gone, the upload's content is written again; if the name is another upload's
+  by then, under a new name. A copied attachment, which has no content, is refused.
+
+Between the framework's own look and `before_insert` lies a moment that nothing covers whole. If the erased file is
+deleted in it, the upload fails with the framework's "does not exist" or is written again as above. If a third upload also
+takes the name in it, a file of another size than the row says is told apart: the hook then asks whether the `File` row
+the address came from is still there. **A file of the same size is not**, and the row would show the third upload's
+content. That needs three uploads and an erasure of one name within milliseconds. Nobody's file is deleted by it.
 
 No file is ever replaced under its name. The next run finds a renamed file if the process dies in between. When a third
 upload took the name of a renamed file that a row may still need, both files and the record stay, and `filesLeft` counts
@@ -314,13 +331,16 @@ leaves no row, only orphans for `sweep_orphan_files`: `.sopho-upload-<random>`, 
 **Copies of the site.** The record comes back with a database from before the deletion. Beside the files of that copy
 the file is deleted; beside newer files, one uploaded under the same name since is another file and stays, and
 `filesLeft` counts it until you run `sweep_orphan_files`. A copy tool must keep the files' times, at least in seconds
-(the framework's backup does; with whole seconds the content is compared as well); without them the file stays and is counted. A different file with the same size and the same time to
-the fraction of a second is taken for the erased one.
+(the framework's backup does; where only the second is the same, the content is compared as well); without them the file
+stays and is counted. A different file with the same size and the same time to the fraction of a second is taken for the
+erased one.
 
 **Privacy.** An address may name a person. It is kept in base64, because the steps above would rewrite it, and only
 until the file is gone. No role reads the table; it is in no export, search or report. `info()` gives a number and an
-age (`erasedFiles`); `check()` reports files that could not be deleted for two days, and files that old which the daily
-job does not try: it is stopped, missing or fails.
+age (`erasedFiles`). `check()` reports files whose deletion has failed more than once, over two days or longer, and files
+two days old that the daily job does not try: it is stopped, missing or fails. A single failure, or a site that was closed
+for long, is no problem. Logs and answers never name a file; the operator's command prints the traceback of a fault,
+which may, to stderr.
 
 A database from before this table, not migrated yet, has no records: the files are deleted once, and `filesLeft` is
 `null`. What erasures of earlier versions left on the disk is known to `sweep_orphan_files` alone.
@@ -487,7 +507,7 @@ that still waits: the company has to answer that one.
 - a database other than MariaDB, and `innodb_snapshot_isolation` that is on: a locking read of a row committed after the
   transaction's snapshot then fails with error 1020;
 - the payment archive: permissions beyond its role, a shared row, a term that is none, a missing clean-up job;
-- [erased files](#files-on-disk) that could not be deleted for two days or that the daily job does not try, and access to their table given to a role or by a
+- [erased files](#files-on-disk) whose deletion has failed over two days or that the daily job does not try, and access to their table given to a role or by a
   share;
 - job record terms longer than the framework's, the Monitor switched on, requests held by the Recorder;
 - the findings about [guests](site-policy.md#what-the-check-sees), [logs](site-policy.md#logs-and-deleted-documents) and
