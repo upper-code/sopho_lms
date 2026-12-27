@@ -170,9 +170,10 @@ An erasure takes `File` rows, then only inserts new records, so the two make no 
 inserts its row, then looks at the file on the disk again (`keep_uploaded_file`), which may go at that very moment. The deletion takes the file away, then looks at the rows.
 Whichever is first, one of them sees the other; no lock covers the framework's own look at the disk before the insert.
 
-An upload takes no lock for this unless it was given the address of an existing file with another content than its row says
-(`remember_uploaded_file`). Then it reads, before its insert, the `File` rows its address came from: shared, by primary
-key, so that uploads which take over one address do not wait for each other's rows.
+An upload takes no lock for this unless it was given the address of an existing file with another content than its row
+says, or is a copy made by the address alone, which carries no hash to compare (`remember_uploaded_file`). Then it reads,
+before its insert, the `File` rows its address came from: shared, by primary key, so that uploads which take over one
+address do not wait for each other's rows. They stay locked until its transaction ends.
 
 The numbering counter of an address (`tabSeries`, `privacy._series_of`) is taken before the addresses, in the order of
 an address's insert.

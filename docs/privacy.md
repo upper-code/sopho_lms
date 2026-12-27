@@ -366,8 +366,11 @@ By design:
 - the **contents of files**, except LMS's course exports: a CSV, a PDF, an attachment of somebody else's row;
 - the name on disk of a kept file that contains their address. The URL in the database is rewritten; the file stays
   reachable under the old name, if public, until `sweep_orphan_files`. `export_company` copies it and counts its row
-  under `missing`. To keep it, before the sweep, which takes it for an orphan, give the file in its folder the name the
-  row's `file_url` now has (with `erased-subject`; never over another file: then take a free name and correct the row);
+  under `missing`. To keep it, do this before the sweep, which takes it for an orphan. Its row's `file_url` now has a
+  name with `erased-subject`. Give the file that name only when nothing in the folder has it and every `File` row that
+  names it (`file_url`, `thumbnail_url`) is for this file (`content_hash` is the file's MD5). Otherwise, since names
+  with different addresses may have become one, give the file a free name of its own and correct its rows and the links
+  to it;
 - `zeb@x.com` inside a longer valid address, such as `report-zeb@x.com` or `zeb@x.com.pdf`. An encoded address after
   an encoded delimiter (`mailto%3Azeb%40x.com`) goes;
 - the tombstone, the archived payments, and an address other people's payments use, without the person;
