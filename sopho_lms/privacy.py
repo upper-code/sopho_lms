@@ -1055,7 +1055,7 @@ def _export_company(directory: str, folders: dict, missed: set) -> dict:
 	with open(os.path.join(directory, "data", "User.json"), "w", encoding="utf-8") as out:
 		json.dump([_plain(user) for user in users], out, ensure_ascii=False, indent=1, sort_keys=True)
 	counts["User"] = len(users)
-	listed = frozenset(missed)
+	met = set(missed)
 	copied = {"files": 0, "bytes": 0}
 	skipped = {"links": 0, "special": 0, "vanished": 0, "missing": 0, "changed": 0, "unclear": 0, "erased": 0}
 	awaiting = erased_files.awaiting()
@@ -1063,11 +1063,12 @@ def _export_company(directory: str, folders: dict, missed: set) -> dict:
 		if folder is None:
 			skipped["vanished"] += 1
 			continue
-		_copy_files(folder, os.path.join(directory, "files", kind), _FILES_PREFIX[kind], awaiting, copied, skipped, missed)
+		_copy_files(folder, os.path.join(directory, "files", kind), _FILES_PREFIX[kind], awaiting, copied, skipped, missed, met)
 	skipped["vanished"] += len(missed)
-	# The files that File rows name and the disk has not, neither when the export began nor now.
+	# The files that File rows name and the disk has not: neither met during the export, whatever became of
+	# them, nor there now.
 	urls = frappe.db.sql_list("select `file_url` from `tabFile` where ifnull(`is_folder`, 0) = 0 and `file_url` is not null")
-	skipped["missing"] = len(erased_files.missing(urls) - listed)
+	skipped["missing"] = len(erased_files.missing(urls) - met)
 	# An erased person's file waiting for its deletion is left out on purpose: it is not the company's.
 	complete = not any(count for what, count in skipped.items() if what != "erased")
 	content = {"doctypes": counts, **copied, "skipped": skipped, "complete": complete}
@@ -1116,18 +1117,22 @@ def _file_names(folder: int) -> list[str]:
 	return names
 
 
-def _copy_files(source: int, target: str, prefix: str, awaiting: dict, copied: dict, skipped: dict, missed: set):
+def _copy_files(
+	source: int, target: str, prefix: str, awaiting: dict, copied: dict, skipped: dict, missed: set, met: set
+):
 	"""The regular files and folders below the open folder, into target (made; 0700, files 0600). Every
 	name is opened from its open folder without following a link: a link to /etc or to another site's
 	files is never followed, also one put there meanwhile. Skipped and counted: links; sockets, pipes and
 	devices (special); what the open site removed since the folder was listed (vanished); erased people's
 	files waiting for their deletion, and those of which that is not certain (erased, unclear: awaiting,
 	addresses beginning with prefix); a file moved aside for a deletion that began since (unclear). What is
-	met here is taken out of missed. Counted too: a file written to during its copy (changed). Anything
-	else that cannot be read is a fault: the export would lack it without a word."""
+	met here is taken out of missed and, but for folders, put into met. Counted too: a file written to
+	during its copy (changed). Anything else that cannot be read is a fault: the export would lack it
+	without a word."""
 	os.makedirs(target, mode=0o700, exist_ok=True)
 	for name in sorted(os.listdir(source)):
 		missed.discard(prefix + name)
+		met.add(prefix + name)
 		try:
 			mode = os.stat(name, dir_fd=source, follow_symlinks=False).st_mode
 			if stat.S_ISLNK(mode):
@@ -1146,8 +1151,9 @@ def _copy_files(source: int, target: str, prefix: str, awaiting: dict, copied: d
 			skipped["vanished"] += 1
 			continue
 		if stat.S_ISDIR(mode):
+			met.discard(prefix + name)
 			try:
-				_copy_files(found, os.path.join(target, name), f"{prefix}{name}/", awaiting, copied, skipped, missed)
+				_copy_files(found, os.path.join(target, name), f"{prefix}{name}/", awaiting, copied, skipped, missed, met)
 			finally:
 				os.close(found)
 			continue
@@ -1297,8 +1303,8 @@ def _after_erasure_commit():
 	dropped and rebuilt in the background from the erased database (Frappe's scheduler builds a
 	missing one too); last the files recorded for deletion, of an earlier erasure too
 	(erased_files.py). Nothing when the erasure is rolled back."""
-	if _after_erasure not in frappe.db.after_commit._functions:
-		frappe.db.after_commit.add(_after_erasure)
+	# Both behind the clean-up of every erasure of the transaction, which nothing repeats.
+	erased_files.run_last(_after_erasure)
 	erased_files.delete_after_commit()
 
 
@@ -1547,12 +1553,15 @@ def expire_archived_payments() -> int:
 	# deletes, the files on disk after the commit.
 	counts, files = {}, set()
 	_delete_rows(ARCHIVE, names, counts, files)
+	failure = None
 	try:
 		for name in sorted(files):
 			_delete_file(name)
 	except Exception as error:
-		# Frappe logs a failed job with its traceback, where the file's address would be.
-		raise PrivacyFault(f"an archived payment's attachment could not be deleted: {error_code(error)}") from None
+		failure = error_code(error)
+	if failure:
+		# Raised here, without the error: Frappe logs a failed job's traceback, where the file's address would be.
+		raise PrivacyFault(f"an archived payment's attachment could not be deleted: {failure}")
 	return len(names)
 
 

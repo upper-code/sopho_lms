@@ -254,8 +254,8 @@ class TestErasedFiles(PrivacyFixtures):
 		other = doc.file_url.replace("essay", "ESSAY")
 		frappe.db.set_value("File", doc.name, {"file_url": other, "thumbnail_url": other, "content_hash": "x"})
 		self.assertFalse(erased_files._named(doc.file_url))
-		self.assertTrue(erased_files._is_for_others(doc.file_url, "x"))
-		self.assertFalse(erased_files._is_for_others(other, "x"))
+		self.assertTrue(erased_files._are_all_for(doc.file_url, _path))
+		self.assertFalse(erased_files._are_all_for(other, _path))
 
 	def test_a_copied_attachment_whose_file_went_is_refused(self):
 		doc, path = self.upload()
@@ -263,21 +263,29 @@ class TestErasedFiles(PrivacyFixtures):
 		def copy():
 			return doc.create_attachment_copy("LMS Course", self.course, ignore_permissions=True)
 
-		with patch.object(erased_files, "_digest") as digest:
-			self.assertEqual(copy().file_url, doc.file_url)
-			# A row whose size is not the disk's: the row it is copied from is there, so nothing is amiss.
-			doc.file_size = 5
-			self.assertEqual(copy().file_url, doc.file_url)
-		digest.assert_not_called()
-		# The row it is copied from is gone, and the name is another upload's.
+		self.assertEqual(copy().file_url, doc.file_url)
+		# A row whose hash is of another reading of the file: the row it is copied from is there.
+		doc.db_set("content_hash", "another reading")
+		self.assertEqual(copy().file_url, doc.file_url)
+		# The row it is copied from is gone, and the name is another upload's, of the same size.
 		frappe.db.sql("delete from `tabFile` where `file_url` = %s", (doc.file_url,))
 		with open(path, "w") as out:
-			out.write("another's")
+			out.write("my_essay")
 		with self.assertRaises(OSError):
 			copy()
-		self.assertEqual(self.read(path), "another's")
-		# Gone between the framework's look and the insert.
-		doc.file_size = len("another's")
+		# Also when that one has its row.
+		self.take_over(doc.file_url)
+		with self.assertRaises(OSError) as raised:
+			copy()
+		self.assertNotIn(doc.file_url, str(raised.exception))
+		self.assertEqual(self.read(path), "my_essay")
+		# Gone before the hook's look, and between it and the insert.
+		doc.content_hash = erased_files._digest(path)
+		os.rename(path, path + ".away")
+		with self.assertRaises(OSError) as raised:
+			copy()
+		self.assertNotIn(doc.file_url, str(raised.exception))
+		os.rename(path + ".away", path)
 		real = frappe.model.document.Document.db_insert
 
 		def insert(document, *args, **kwargs):
@@ -304,13 +312,24 @@ class TestErasedFiles(PrivacyFixtures):
 		self.delete_recorded_files()
 		self.assertEqual((self.read(path), self.read(aside)), ("another's", "my essay"))
 		self.assertEqual(len(self.rows(sub)), 1)
-		# Nor when the row cannot tell which it is for: without the hash, or a thumbnail's.
-		for values in ({"content_hash": None}, {"content_hash": "other", "thumbnail_url": doc.file_url}):
+		# Nor when the row cannot tell which it is for: without the hash, with that of another reading, or a
+		# thumbnail's.
+		theirs = erased_files._digest(path)
+		for values in ({"content_hash": None}, {"content_hash": "other"}, {"content_hash": theirs, "thumbnail_url": doc.file_url}):
 			frappe.db.set_value("File", f"t-{self.key}", values)
 			self.delete_recorded_files()
 			self.assertEqual((self.read(path), self.read(aside)), ("another's", "my essay"))
 		frappe.db.set_value("File", f"t-{self.key}", "thumbnail_url", None)
-		# No row is for the content aside: it goes.
+		# Nor when the name is a link, also to equal content.
+		os.rename(path, path + ".other")
+		self.created_files.append(path + ".other")
+		os.symlink(path + ".other", path)
+		self.assertFalse(erased_files._put_back(aside, path))
+		self.assertFalse(erased_files._are_all_for(doc.file_url, path))
+		self.delete_recorded_files()
+		self.assertEqual((os.path.islink(path), self.read(aside), len(self.rows(sub))), (True, "my essay", 1))
+		os.rename(path + ".other", path)
+		# Every row is for the file that has the name: the one aside goes.
 		self.delete_recorded_files()
 		self.assertEqual((self.read(path), os.path.lexists(aside), self.rows(sub)), ("another's", False, []))
 
@@ -371,6 +390,35 @@ class TestErasedFiles(PrivacyFixtures):
 		self.delete_recorded_files()
 		self.assertEqual((os.path.lexists(path), os.path.lexists(aside), self.rows(sub)), (False, False, []))
 
+	def test_what_is_aside_and_is_no_file_is_left_alone(self):
+		_doc, path = self.upload()
+		sub = self.subject()
+		self.erase(sub)
+		aside = self.aside(sub, path)
+		self.created_files.append(aside)
+		for make in (lambda: os.symlink(path, aside), lambda: os.mkfifo(aside)):
+			make()
+			self.assertIsNone(erased_files._digest(aside))
+			self.delete_recorded_files()
+			self.assertEqual((os.path.lexists(aside), self.read(path), len(self.rows(sub))), (True, "my essay", 1))
+			os.unlink(aside)
+
+	def test_an_upload_that_cannot_be_written_again_takes_no_file_along(self):
+		doc, path = self.upload()
+		content = b"my essay"
+		new = frappe.get_doc({"doctype": "File", "file_name": "new.txt", "file_url": doc.file_url, "content_hash": doc.content_hash})
+		new._content = content
+		new.flags.update({"new_file": True, "original_content": content})
+		with open(path, "w") as out:
+			out.write("another's")
+		frappe.db.sql("delete from `tabFile` where `name` = %s", (doc.name,))
+		with patch.object(erased_files, "_is_given", return_value=False), patch.object(
+			erased_files, "_write", side_effect=OSError(28, "no space")
+		), self.assertRaises(OSError):
+			erased_files.remember_uploaded_file(new)
+		new.on_rollback()
+		self.assertEqual(self.read(path), "another's")
+
 	def test_a_failed_reading_of_the_rows_puts_the_file_back_and_counts(self):
 		_doc, path = self.upload()
 		sub = self.subject()
@@ -416,30 +464,64 @@ class TestErasedFiles(PrivacyFixtures):
 			os.symlink(to, link)
 			self.addCleanup(lambda link=link: os.path.lexists(link) and os.unlink(link))
 		sub = self.subject()
-		for name in (*names[:3], f"{names[3]}/theirs.txt", f"{names[3]}/none.txt"):
+		for name in (*names[:3], f"{names[3]}/theirs.txt", f"{names[2]}/none.txt"):
 			erased_files.record(f"/files/{name}", sub)
+		# A File row that names a link does not settle it.
+		self.take_over(f"/files/{names[0]}")
 		for _run in range(2):
 			self.assertEqual({row.mark for row in self.rows(sub)}, {erased_files.LINK})
-			self.assertEqual((len(self.rows(sub)), erased_files.left(sub)), (4, 4))
+			self.assertEqual((len(self.rows(sub)), erased_files.left(sub)), (5, 5))
 			self.delete_recorded_files()
 		self.assertTrue(os.path.exists(target) and all(os.path.islink(link) for link in links))
 		# The disk behind the folder's link is away: what was on it is not gone.
 		os.rename(outside, outside + ".away")
 		self.delete_recorded_files()
-		self.assertEqual((len(self.rows(sub)), erased_files.left(sub)), (4, 4))
+		self.assertEqual((len(self.rows(sub)), erased_files.left(sub)), (5, 5))
 		os.rename(outside + ".away", outside)
-		# Behind the folder's link the file is gone; in a link's place there is a file: never deleted for this mark.
-		os.unlink(target)
-		for link in links[:2]:
+		self.assertTrue(os.path.exists(target))
+		# The links are gone, but for the loop (two records); in the place of one there is a file: never deleted for this mark.
+		for link in (*links[:2], links[3]):
 			os.unlink(link)
 		with open(links[0], "w") as out:
 			out.write("theirs")
 		self.addCleanup(os.remove, links[0])
-		self.assertEqual(erased_files.left(sub), 1)
+		self.assertEqual(erased_files.left(sub), 2)
 		self.delete_recorded_files()
-		self.assertEqual((self.read(links[0]), len(self.rows(sub))), ("theirs", 1))
+		self.assertEqual((self.read(links[0]), len(self.rows(sub))), ("theirs", 2))
 		for mark in ("", erased_files.LINK, "::", "6", "x:1:y"):
 			self.assertFalse(erased_files._is_marked(links[0], mark), mark)
+
+	def test_an_address_with_another_spelling_finds_the_files_rows(self):
+		doc, path = self.upload()
+		sub = self.subject()
+		# "none/.." may be another folder behind a link: nothing.
+		for url in (f"/files/none/../{os.path.basename(path)}", "/files/..", "/files/", "/files/."):
+			erased_files.record(url, sub)
+		self.assertEqual(self.rows(sub), [])
+		for url in (doc.file_url.replace("/files/", "/files//"), doc.file_url.replace("/files/", "/files/./")):
+			erased_files.record(url, sub)
+		self.assertEqual({erased_files._decoded(row.file) for row in self.rows(sub)}, {doc.file_url})
+		self.delete_recorded_files()
+		self.assertEqual((os.path.exists(path), self.rows(sub)), (True, []))
+
+	def test_a_file_that_moves_while_it_is_looked_for_is_counted(self):
+		_doc, path = self.upload()
+		sub = self.subject()
+		self.erase(sub)
+		aside = self.aside(sub, path)
+		for first, then in ((path, aside), (aside, path)):
+			real, moved = os.lstat, []
+
+			def lstat(name, *args, first=first, then=then, real=real, moved=moved, **kwargs):
+				try:
+					return real(name, *args, **kwargs)
+				finally:
+					if name == path and not moved:
+						moved.append(1)
+						os.rename(first, then)
+
+			with patch("sopho_lms.erased_files.os.lstat", side_effect=lstat):
+				self.assertEqual(erased_files.left(sub), 1)
 
 	def test_a_file_whose_name_became_a_link_stays_recorded(self):
 		_doc, path = self.upload()
@@ -523,8 +605,7 @@ class TestErasedFiles(PrivacyFixtures):
 				self.erase(self.subject(user))
 			erased_files.delete_after_commit()
 			frappe.db.after_commit.run()
-		self.assertEqual((ran.count("queues"), ran.count("jobs"), ran.count("indexes")), (2, 2, 1))
-		self.assertEqual((ran.count("files"), ran[-1]), (1, "files"))
+		self.assertEqual(ran, ["queues", "jobs", "queues", "jobs", "indexes", "files"])
 
 	def test_the_command_counts_after_its_commit(self):
 		def commit():
@@ -571,7 +652,9 @@ class TestErasedFiles(PrivacyFixtures):
 		# The first run after the suspension is under way.
 		ran(0)
 		self.assertEqual(erased_files.check(), [])
-		ran(2)
+		ran(5)
+		self.assertEqual(erased_files.check(), [])
+		ran(7)
 		self.assertEqual(len(erased_files.check()), 1)
 		# It did try.
 		frappe.db.sql(
@@ -717,35 +800,30 @@ class TestUploads(PrivacyFixtures):
 
 	def test_an_ordinary_upload_does_not_read_its_file_again(self):
 		content = os.urandom(3 * 1024 * 1024)
-		with patch.object(erased_files, "_digest") as digest, patch.object(erased_files, "_write") as write:
+		with patch.object(erased_files, "_digest", wraps=erased_files._digest) as digest, patch.object(erased_files, "_write") as write:
 			first = self.file(f"large-{self.key}.bin", content)
+			digest.assert_not_called()
+			# One that takes over an address: once.
 			second = self.file(f"again-{self.key}.bin", content)
 		self.assertEqual(second.file_url, first.file_url)
-		digest.assert_not_called()
+		digest.assert_called_once()
 		write.assert_not_called()
 
-	def test_a_name_that_another_took_before_the_first_look(self):
-		"""The framework found the file, it was deleted, and another upload had the name before our look."""
-		doc = self.file(f"seen-{self.key}.txt", "my essay")
-		path = privacy._file_path(doc.file_url)
-		real, seen = erased_files.remember_uploaded_file, []
+	def test_an_empty_upload_is_written_again_too(self):
+		real = frappe.model.document.Document.db_insert
 
-		def remember(new, method=None):
-			if new.file_url == doc.file_url and not seen:
-				seen.append(1)
-				with open(path, "w") as out:
-					out.write("another's file")
-				# The deletion is committed elsewhere: a locking read sees it, this transaction's snapshot does not.
-				with patch.object(erased_files, "_source_went", return_value=True):
-					return real(new)
-			return real(new)
+		def insert(document, *args, **kwargs):
+			if document.doctype == "File":
+				os.remove(document.get_full_path())
+			return real(document, *args, **kwargs)
 
-		with patch.object(erased_files, "remember_uploaded_file", side_effect=remember):
-			new = self.file(f"mine-{self.key}.txt", "my essay")
-		self.assertEqual(seen, [1])
-		self.assertNotEqual(new.file_url, doc.file_url)
-		with open(path) as theirs, open(privacy._file_path(new.file_url)) as mine:
-			self.assertEqual((theirs.read(), mine.read()), ("another's file", "my essay"))
+		doc = self.file(f"empty-{self.key}.txt", "x")
+		path = doc.get_full_path()
+		os.truncate(path, 0)
+		doc.db_set("content_hash", None)
+		with patch.object(frappe.model.document.Document, "db_insert", autospec=True, side_effect=insert):
+			new = frappe.get_doc({"doctype": "File", "file_url": doc.file_url, "is_private": 1}).insert()
+		self.assertEqual((new.file_url, os.path.getsize(path)), (doc.file_url, 0))
 
 	def test_an_error_of_the_hook_names_no_file(self):
 		doc = self.file(f"{self.email}.txt", "x")
@@ -755,6 +833,7 @@ class TestUploads(PrivacyFixtures):
 			erased_files.keep_uploaded_file(doc)
 		self.assertEqual((raised.exception.errno, raised.exception.filename), (errno.EACCES, None))
 		self.assertNotIn(self.email, str(raised.exception))
+		self.assertTrue(raised.exception.__suppress_context__)
 
 
 class TestCompanyFiles(PrivacyFixtures):
@@ -856,6 +935,8 @@ class TestCompanyFiles(PrivacyFixtures):
 		os.symlink("/etc", os.path.join(folder, "etc"))
 		self.write(folder, "there.txt")
 		self.write(folder, "early.txt")
+		os.symlink("/nowhere", os.path.join(folder, "brief.txt"))
+		os.mkdir(os.path.join(folder, "a-folder.txt"))
 		aside = self.write(folder, "aside.txt")
 		erased_files.record(f"{base}/aside.txt")
 		(name,) = frappe.db.sql_list(
@@ -863,8 +944,8 @@ class TestCompanyFiles(PrivacyFixtures):
 		)
 		os.rename(aside, erased_files._aside(aside, name))
 		urls = [
-			f"{base}/gone.txt", f"{base}/gone.txt", f"{base}/./gone.txt", f"{base}/no/such.txt",  # Two files.
-			*(f"{base}/{name}" for name in ("link.txt", "etc/none", "there.txt", "early.txt", "aside.txt")),
+			f"{base}/gone.txt", f"{base}/gone.txt", f"{base}/./gone.txt", f"{base}//gone.txt", f"{base}/no/such.txt", f"{base}/a-folder.txt",  # Three files.
+			*(f"{base}/{name}" for name in ("brief.txt", "link.txt", "etc/none", "there.txt", "early.txt", "aside.txt")),
 			"/files/../x", "/assets/lms/x.png", "https://example.com/files/x.png", "", None,
 		]
 		for number, url in enumerate(urls):
@@ -876,11 +957,18 @@ class TestCompanyFiles(PrivacyFixtures):
 			os.remove(os.path.join(folder, "early.txt"))
 			return real()
 
-		with patch.object(privacy, "_company_doctypes", side_effect=meanwhile):
+		real_missing = erased_files.missing
+
+		def missing(urls):
+			# Counted among the links by the copy, gone when the rows are looked at.
+			os.unlink(os.path.join(folder, "brief.txt"))
+			return real_missing(urls)
+
+		with patch.object(privacy, "_company_doctypes", side_effect=meanwhile), patch.object(erased_files, "missing", side_effect=missing):
 			report, _target = self.export()
 		self.assertEqual(
 			{key: report["skipped"][key] - before["skipped"][key] for key in report["skipped"]},
-			{"links": 2, "special": 0, "vanished": 1, "missing": 2, "changed": 0, "unclear": 1, "erased": 0},
+			{"links": 3, "special": 0, "vanished": 1, "missing": 3, "changed": 0, "unclear": 1, "erased": 0},
 		)
 		self.assertIs(report["complete"], False)
 		self.assertNotIn("gone", json.dumps(report))
