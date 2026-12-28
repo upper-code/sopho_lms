@@ -81,7 +81,8 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 		conf = patch.dict(frappe.local.conf)
 		conf.start()
 		self.addCleanup(conf.stop)
-		for name in ("host_name", "hostname"):
+		# The certificate settings too: with one, get_url gives https by itself.
+		for name in ("host_name", "hostname", "ssl_certificate", "wildcard"):
 			frappe.local.conf.pop(name, None)
 
 	def counter(self) -> str:
@@ -285,15 +286,22 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 			(problem,) = [p for p in lms_compat._check_rate_limits() if p.startswith(sign_in.RESET_PASSWORD)]
 		self.assertIn(lms_compat.ANSWERED_HERE[sign_in.RESET_PASSWORD], problem)
 		self.assertNotIn("serves the original", problem)
+		theirs = ip_limits.limit_of(frappe.get_attr(sign_in.RESET_PASSWORD))
+		with patch.object(ip_limits, "limit_of", return_value={**theirs, "seconds": 3600.0}):
+			problems = lms_compat._check_rate_limits()
+		(problem,) = [p for p in problems if p.startswith(sign_in.RESET_PASSWORD) and "expected" in p]
+		self.assertIn("3600.0", problem)
 
 	def test_a_limit_that_cannot_be_read_keeps_the_apps_method(self):
 		original = frappe.get_attr(sign_in.RESET_PASSWORD)
 		theirs, settings = ip_limits.limit_of(original), frappe.get_system_settings
 		own = lambda name: 2 if name == "password_reset_limit" else settings(name)
-		for found in (None, {**theirs, "seconds": timedelta(hours=1)}):
+		for found in (None, {**theirs, "seconds": timedelta(hours=1)}, {**theirs, "seconds": 3600.0}):
 			with patch.object(ip_limits, "limit_of", return_value=found):
 				method = ip_limits.build(sign_in.RESET_PASSWORD)
 			built = ip_limits.limit_of(method)
+			# A float would name another counter: the window is part of its key.
+			self.assertIsInstance(built["seconds"], int)
 			self.assertEqual(
 				(built["function"], built["counter"], built["seconds"]),
 				(sign_in.accept_reset, f"{original.__module__}.{original.__qualname__}", 3600),

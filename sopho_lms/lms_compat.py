@@ -434,7 +434,8 @@ def _check_rate_limits() -> list[str]:
 			problems.append(f"{method} is no longer a whitelisted method limited per IP ({served})")
 			continue
 		actual = None if callable(found["limit"]) else found["limit"]
-		if (actual, found["seconds"]) != (limit, seconds):
+		# ip_limits.build takes a window of whole seconds only, and 3600.0 equals 3600.
+		if (actual, found["seconds"]) != (limit, seconds) or not isinstance(found["seconds"], int):
 			problems.append(
 				f"{method} is limited to {found['limit']!r} in {found['seconds']!r}s, ({limit}, {seconds}) expected"
 			)
