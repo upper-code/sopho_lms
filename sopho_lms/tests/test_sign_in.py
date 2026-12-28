@@ -106,13 +106,33 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 		self.assertTrue(0 < frappe.cache.ttl(key) <= sign_in.ADDRESS_TTL)
 		with patch.object(frappe, "sendmail") as sendmail:
 			sign_in.send_reset(job["ticket"], job["lang"])
-			self.assertFalse(frappe.cache.exists(key))
+			self.assertIsNone(frappe.cache.get(key))
 			sign_in.send_reset(job["ticket"], job["lang"])
 		sendmail.assert_called_once()
 
 	def test_no_letter_leaves_a_site_in_maintenance(self):
-		with patch.dict(frappe.local.conf, {"maintenance_mode": 1}):
-			self.assertEqual(self.run_job(PERSON), [])
+		closed = {"maintenance_mode": 1}
+		for asked, sent in ((closed, {}), ({}, closed)):
+			with patch.dict(frappe.local.conf, asked):
+				_messages, job = self.ask(PERSON)
+			with patch.dict(frappe.local.conf, sent), patch.object(frappe, "sendmail") as sendmail:
+				sign_in.send_reset(job["ticket"], job["lang"])
+			sendmail.assert_not_called()
+
+	def test_a_cache_that_does_not_answer(self):
+		fault = RedisConnectionError("no cache")
+		with (
+			patch.object(frappe.cache, "set", side_effect=fault),
+			patch.object(frappe, "enqueue") as enqueue,
+			patch("frappe.model.document.Document.deferred_insert"),
+			self.assertRaises(sign_in.LetterNotQueued),
+		):
+			self.method(PERSON)
+		enqueue.assert_not_called()
+		_messages, job = self.ask(PERSON)
+		self.addCleanup(frappe.cache.delete_value, sign_in._ADDRESS_KEY + job["ticket"])
+		with patch.object(frappe.cache, "pipeline", side_effect=fault), self.assertRaises(RedisConnectionError):
+			sign_in.send_reset(job["ticket"], job["lang"])
 
 	def test_the_letter_is_in_the_language_of_the_request(self):
 		saved = frappe.local.lang
@@ -165,7 +185,7 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 				):
 					self.method(address)
 				key = sign_in._ADDRESS_KEY + enqueue.call_args.kwargs["ticket"]
-				self.assertIsNone(frappe.cache.get_value(key, use_local_cache=False))
+				self.assertFalse(frappe.cache.exists(key))
 				(message,) = frappe.local.message_log
 				answers.append((str(refused.exception), message["message"], sorted(message)))
 				self.assertIsNone(refused.exception.__cause__)
@@ -229,6 +249,7 @@ class TestEmailLinkSignIn(NoNetwork, IntegrationTestCase):
 		super().setUp()
 		self.write(0)
 		frappe.db.set_single_value("System Settings", "disable_user_pass_login", 0)
+		frappe.db.set_single_value("LDAP Settings", "enabled", 0)
 		self.addCleanup(sign_in._clear_settings)
 
 	def write(self, value: int):
@@ -245,8 +266,10 @@ class TestEmailLinkSignIn(NoNetwork, IntegrationTestCase):
 		self.write(1)
 		email_link_sign_in.execute()
 		self.assertFalse(frappe.get_system_settings(sign_in.EMAIL_LINK))
+		self.assertEqual(frappe.db.get_default(sign_in.EMAIL_LINK), "0")
 		self.assertEqual(self.call({"on": True}), {"status": "applied", "on": True, "changed": True})
 		self.assertTrue(frappe.get_system_settings(sign_in.EMAIL_LINK))
+		self.assertEqual(frappe.db.get_default(sign_in.EMAIL_LINK), "1")
 		install.after_migrate()
 		self.assertTrue(sign_in.email_link_is_on())
 		with open(frappe.get_app_path("sopho_lms", "patches.txt"), encoding="utf-8") as patches:
@@ -270,9 +293,29 @@ class TestEmailLinkSignIn(NoNetwork, IntegrationTestCase):
 	def test_the_only_way_in_stays(self):
 		self.write(1)
 		frappe.db.set_single_value("System Settings", "disable_user_pass_login", 1)
-		sign_in.switch_off_email_link()
+		with patch("builtins.print") as said:
+			sign_in.switch_off_email_link()
+		self.assertIn("stays on", said.call_args.args[0])
 		self.assertTrue(sign_in.email_link_is_on())
 		self.assertEqual(self.call({"on": False}), {"status": "refused", "reason": "onlyWayIn", "on": True})
+		frappe.db.set_single_value("System Settings", "disable_user_pass_login", 0)
+		self.assertEqual(self.call({"on": False}), {"status": "applied", "on": False, "changed": True})
+
+	def test_another_way_in(self):
+		frappe.db.set_single_value("System Settings", "disable_user_pass_login", 1)
+		login = frappe.get_doc(
+			doctype="Social Login Key", provider_name="Sign In Test", social_login_provider="Custom", enable_social_login=1
+		)
+		login.name = frappe.scrub(login.provider_name)
+		login.db_insert()
+		self.assertTrue(sign_in._is_the_only_way_in(), "not configured: the sign-in page does not show it")
+		login.db_set({"client_id": "id", "client_secret": "*" * 6, "base_url": "https://login.example.com"})
+		self.assertFalse(sign_in._is_the_only_way_in())
+		login.db_set("enable_social_login", 0)
+		frappe.db.set_single_value("LDAP Settings", "enabled", 1)
+		self.write(1)
+		sign_in.switch_off_email_link()
+		self.assertFalse(sign_in.email_link_is_on())
 
 	def test_an_owner_cannot_switch_it(self):
 		from sopho_lms.owner_policy import OWNER_ROLES

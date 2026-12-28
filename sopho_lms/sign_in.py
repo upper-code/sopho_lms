@@ -37,8 +37,11 @@ def accept_reset(user: str) -> None:
 	"""Frappe's reset_password as a request: Frappe's message, and a job for the letter (send_reset)."""
 	ticket = frappe.generate_hash()
 	key = _ADDRESS_KEY + ticket
+	# A request in maintenance mode may only read: its job finds no address, even once the site is open again.
+	address = "" if len(user) > ADDRESS_LIMIT or frappe.conf.maintenance_mode else user
 	try:
-		frappe.cache.set_value(key, user if len(user) <= ADDRESS_LIMIT else "", expires_in_sec=ADDRESS_TTL)
+		# Not set_value, which says nothing when Redis does not answer.
+		frappe.cache.set(frappe.cache.make_key(key), address.encode("utf-8", "surrogatepass"), ex=ADDRESS_TTL)
 		frappe.enqueue(send_reset, queue="short", ticket=ticket, lang=frappe.local.lang)
 	except Exception as error:
 		_not_queued(key, error)
@@ -75,10 +78,12 @@ def _not_queued(key: str, error: Exception):
 
 def send_reset(ticket: str, lang: str) -> None:
 	"""The job: Frappe's method for the address, in the language of the request. The address is taken
-	out of the cache first, so a job runs for it once."""
-	key = _ADDRESS_KEY + ticket
-	address = frappe.cache.get_value(key, expires=True)
-	frappe.cache.delete_value(key)
+	out of the cache first, in one step, so a job runs for it once. Redis that does not answer fails the job."""
+	key = frappe.cache.make_key(_ADDRESS_KEY + ticket)
+	with frappe.cache.pipeline() as redis:
+		redis.get(key)
+		redis.delete(key)
+		address = (redis.execute()[0] or b"").decode("utf-8", "surrogatepass")
 	# As a request in maintenance mode, which may only read: no letter leaves a closed site.
 	if not address or frappe.conf.maintenance_mode:
 		return
@@ -93,22 +98,34 @@ def send_reset(ticket: str, lang: str) -> None:
 EMAIL_LINK = "login_with_email_link"
 
 
-def email_link_is_on() -> bool:
-	return bool(cint(frappe.db.get_single_value("System Settings", EMAIL_LINK, cache=False)))
+def email_link_is_on(for_update: bool = False) -> bool:
+	return _is_set("System Settings", EMAIL_LINK, for_update)
+
+
+def _is_set(doctype: str, field: str, for_update: bool) -> bool:
+	return bool(cint(frappe.db.get_single_value(doctype, field, cache=False, for_update=for_update)))
 
 
 def switch_off_email_link():
 	"""Once per site: install.after_install, and patches/v1/email_link_sign_in on a site that had this
-	app before. Left on where it is the only way in."""
-	if email_link_is_on() and not _is_the_only_way_in():
-		_write_email_link(0)
+	app before. Left on, with a word to the operator, where it is the only way in."""
+	if not email_link_is_on(for_update=True):
+		return
+	if _is_the_only_way_in():
+		print(
+			"sopho_lms: the sign-in by an e-mailed link stays on: it is the only way into this site. No later "
+			"migrate looks at it again: switch it off with email_link_sign_in once there is another way in."
+		)
+		return
+	_write_email_link(0)
 
 
 def set_email_link(on: bool | None = None) -> dict:
 	"""factory.email_link_sign_in."""
 	if on is not None and not isinstance(on, bool):
 		return {"status": "refused", "reason": "invalidOn"}
-	before = email_link_is_on()
+	# Read with a lock to switch it: settings a System Manager saves meanwhile are decided on.
+	before = email_link_is_on(for_update=on is not None)
 	if on is None:
 		return {"status": "ok", "on": before}
 	if not on and before and _is_the_only_way_in():
@@ -120,17 +137,22 @@ def set_email_link(on: bool | None = None) -> dict:
 
 def _is_the_only_way_in() -> bool:
 	"""Frappe's rule (SystemSettings.validate_user_pass_login): with the password sign-in off, a social
-	login, LDAP or the e-mailed link must be on."""
-	return bool(
-		cint(frappe.db.get_single_value("System Settings", "disable_user_pass_login", cache=False))
-		and not frappe.db.exists("Social Login Key", {"enable_social_login": 1})
-		and not cint(frappe.db.get_single_value("LDAP Settings", "enabled"))
+	login, LDAP or the e-mailed link must be on. Of the social logins those that the sign-in page shows."""
+	return (
+		_is_set("System Settings", "disable_user_pass_login", for_update=True)
+		and not frappe.db.exists(
+			"Social Login Key",
+			{"enable_social_login": 1} | dict.fromkeys(("client_id", "client_secret", "base_url"), ("is", "set")),
+		)
+		and not _is_set("LDAP Settings", "enabled", for_update=True)
 	)
 
 
 def _write_email_link(value: int):
 	# Past System Settings' hooks, as owner_policy.apply_uploads: a save would check every other setting.
 	frappe.db.set_single_value("System Settings", EMAIL_LINK, value)
+	# The global default a save keeps beside the field (SystemSettings.set_defaults).
+	frappe.db.set_default(EMAIL_LINK, value)
 	_clear_settings()
 	# Again once committed: another process may have cached the old value meanwhile.
 	frappe.db.after_commit.add(_clear_settings)
@@ -139,5 +161,8 @@ def _write_email_link(value: int):
 def _clear_settings():
 	from frappe.core.doctype.system_settings.system_settings import clear_system_settings_cache
 
+	from sopho_lms import owner_policy
+
 	clear_system_settings_cache()
+	owner_policy._clear_global_defaults()
 	frappe.clear_cache(doctype="System Settings")

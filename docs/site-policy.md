@@ -231,12 +231,14 @@ Code: `sopho_lms/sign_in.py`.
 framework's own method runs in the job, and the framework's limit per IP address applies to the request.
 
 - The job runs in the queue `short`, with that queue's time limit.
-- The job's arguments hold a random key, not the address. The address waits in the site's Redis cache until the job takes
-  it, an hour at most. After that, after a `clear-cache` or when a worker dies, the letter is lost: the person asks again.
+- The address waits in the site's Redis cache until the job takes it, an hour at most; the job's arguments hold a random
+  key (its record names the session's user, as every job's). After that hour, when the cache is cleared meanwhile
+  (`clear-cache`, an update, the erasure of a person) or when a worker dies, the letter is lost: the person asks again.
+- Of two letters the link in the one prepared last works; with several workers it need not arrive last.
 - The letter is in the language of the request. An address longer than 320 characters counts as empty.
 - When the queue takes no job (Redis is down, too many jobs are waiting), the person reads that the letter cannot be sent
-  now (status 500), and the Error Log gets the error's class alone.
-- In `maintenance_mode` the job sends nothing.
+  now (status 500). The app's log and the Error Log get the error's class, as far as they can be written.
+- A request or a job in `maintenance_mode` sends nothing.
 
 The site needs a running worker of the queue `short` for these letters. `lms_compat.check()` reports a framework whose
 method takes other arguments.
@@ -249,8 +251,11 @@ echo '{"on": true}' | bench --site <site> sopho-lms email_link_sign_in --input -
 ```
 
 The setting itself holds the decision. No migrate changes it, and it goes with the site's database into a backup and out
-of it. The owner cannot switch it: System Settings are a System Manager's. It stays on where it is the only way in, that is, where the
-password sign-in is off and neither a social login nor LDAP is on.
+of it. The owner cannot switch it: System Settings are a System Manager's.
+
+Where the link is the only way in (the password sign-in is off, and neither a configured social login nor LDAP is on),
+the installation and the update print that it stays on, and nothing looks at it again. The function refuses there too
+(`onlyWayIn`): switch the link off once there is another way in.
 
 ## What the owner may set
 
