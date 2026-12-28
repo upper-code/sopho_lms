@@ -5,11 +5,14 @@
 e-mailed link."""
 
 import json
+from datetime import timedelta
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import set_request
+from frappe.utils import get_url, set_request
+from frappe.utils.background_jobs import execute_job
 from frappe.utils.password import set_encrypted_password
 from redis.exceptions import ConnectionError as RedisConnectionError
 
@@ -57,15 +60,39 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 			sign_in.send_reset(job["ticket"], job["lang"])
 		return [call.kwargs for call in sendmail.call_args_list]
 
+	def letter_after(self, **request) -> tuple[bool, list]:
+		"""A request with these values, then its job without one: what the job was told about https, and
+		the addresses a letter is built with there."""
+		self.web_request(**request)
+		_messages, job = self.ask(PERSON)
+		frappe.local.request = None
+		addresses = []
+
+		def send(**letter):
+			addresses.extend((letter["args"]["link"], letter["args"]["login_url"], get_url("/files/logo.png")))
+
+		with patch.object(frappe, "sendmail", side_effect=send):
+			sign_in.send_reset(job["ticket"], job["lang"], job["https"])
+		self.assertEqual(len(addresses), 3)
+		return job["https"], [(urlsplit(address).scheme, urlsplit(address).hostname) for address in addresses]
+
+	def unconfigured_address(self):
+		"""The site's configuration without an address of its own, until the block ends."""
+		conf = patch.dict(frappe.local.conf)
+		conf.start()
+		self.addCleanup(conf.stop)
+		for name in ("host_name", "hostname"):
+			frappe.local.conf.pop(name, None)
+
 	def counter(self) -> str:
 		return ip_limits.limit_of(frappe.get_attr(sign_in.RESET_PASSWORD))["counter"]
 
-	def web_request(self):
+	def web_request(self, **request):
 		"""A POST from an address of its own, for this test."""
 		saved = getattr(frappe.local, "request", None), getattr(frappe.local, "request_ip", None)
 		self.addCleanup(lambda: (setattr(frappe.local, "request", saved[0]), setattr(frappe.local, "request_ip", saved[1])))
 		ip = some_ip()
-		set_request(method="POST", path=f"/api/method/{sign_in.RESET_PASSWORD}")
+		set_request(method="POST", path=f"/api/method/{sign_in.RESET_PASSWORD}", **request)
 		frappe.local.request_ip = ip
 		self.addCleanup(frappe.cache.delete, frappe.cache.make_key(f"rl:{self.counter()}:{ip}") + b":3600")
 
@@ -79,7 +106,8 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 			self.assertEqual(messages, frappes)
 			self.assertEqual(len(job.pop("ticket")), len(frappe.generate_hash()))
 			jobs.append(job)
-		self.assertEqual(jobs, [{"method": (sign_in.send_reset,), "queue": "short", "lang": frappe.local.lang}] * len(ADDRESSES))
+		expected = {"method": (sign_in.send_reset,), "queue": "short", "lang": frappe.local.lang, "https": False}
+		self.assertEqual(jobs, [expected] * len(ADDRESSES))
 
 	def test_accept_reset_needs_no_database(self):
 		with (
@@ -141,9 +169,11 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 		frappe.local.lang = "ru"
 		_messages, job = self.ask(PERSON)
 		frappe.local.lang = "en"
-		with patch.object(frappe, "sendmail", side_effect=lambda **letter: self.assertEqual(frappe.local.lang, "ru")) as sendmail:
+		languages = []
+		with patch.object(frappe, "sendmail", side_effect=lambda **letter: languages.append(frappe.local.lang)):
 			sign_in.send_reset(job["ticket"], job["lang"])
-		sendmail.assert_called_once()
+		# Compared here: Frappe's method catches what its sendmail raises, an assertion included.
+		self.assertEqual(languages, ["ru"])
 
 	def test_the_jobs_arguments(self):
 		"""The real queue: the record RQ keeps, its description (printed in the worker's log) included."""
@@ -210,6 +240,15 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 				with self.assertRaises(frappe.RateLimitExceededError):
 					self.method(address)
 		self.assertEqual(enqueue.call_count, limit)
+		# The job of an accepted request: a worker has no request, and the counter stays.
+		key = frappe.cache.make_key(f"rl:{counter}:{frappe.local.request_ip}") + b":3600"
+		self.assertEqual(int(frappe.cache.get(key)), limit + 2)
+		job = enqueue.call_args_list[0].kwargs
+		frappe.local.request = frappe.local.request_ip = None
+		with self.set_user("Guest"), patch.object(frappe, "sendmail") as sendmail:
+			sign_in.send_reset(job["ticket"], job["lang"], job["https"])
+		sendmail.assert_called_once()
+		self.assertEqual(int(frappe.cache.get(key)), limit + 2)
 
 	def test_every_entrance_runs_the_override(self):
 		from frappe.api import v2
@@ -242,6 +281,165 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 		with patch.object(sign_in, "accept_reset", other):
 			(problem,) = [p for p in lms_compat._check_rate_limits() if "reset" in p]
 		self.assertIn("no longer matches", problem)
+		with patch.object(ip_limits, "limit_of", return_value=None):
+			(problem,) = [p for p in lms_compat._check_rate_limits() if p.startswith(sign_in.RESET_PASSWORD)]
+		self.assertIn(lms_compat.ANSWERED_HERE[sign_in.RESET_PASSWORD], problem)
+		self.assertNotIn("serves the original", problem)
+
+	def test_a_limit_that_cannot_be_read_keeps_the_apps_method(self):
+		original = frappe.get_attr(sign_in.RESET_PASSWORD)
+		theirs, settings = ip_limits.limit_of(original), frappe.get_system_settings
+		own = lambda name: 2 if name == "password_reset_limit" else settings(name)
+		for found in (None, {**theirs, "seconds": timedelta(hours=1)}):
+			with patch.object(ip_limits, "limit_of", return_value=found):
+				method = ip_limits.build(sign_in.RESET_PASSWORD)
+			built = ip_limits.limit_of(method)
+			self.assertEqual(
+				(built["function"], built["counter"], built["seconds"]),
+				(sign_in.accept_reset, f"{original.__module__}.{original.__qualname__}", 3600),
+			)
+			self.assertIn(method, frappe.guest_methods)
+			allowed = frappe.allowed_http_methods_for_whitelisted_func
+			self.assertEqual(allowed[method], allowed[original])
+			self.web_request()
+			with patch.object(frappe, "get_system_settings", side_effect=own), patch.object(frappe, "enqueue") as enqueue:
+				method(PERSON)
+				method(NOBODY)
+				with self.assertRaises(frappe.RateLimitExceededError):
+					method(PERSON)
+				with patch.object(ip_limits, "multiplier", return_value=3):
+					self.assertEqual(built["limit"](), 6)
+			self.assertEqual(enqueue.call_count, 2)
+			with patch.object(frappe, "get_system_settings", return_value=None):
+				self.assertEqual(built["limit"](), 3)
+		# A method that is no longer public does not become public here.
+		with patch.object(ip_limits, "limit_of", return_value=None), patch.object(frappe, "whitelisted", set()):
+			self.assertIs(ip_limits.build(sign_in.RESET_PASSWORD), original)
+
+	def test_a_cache_that_does_not_answer_the_limit(self):
+		"""With a request Frappe's limit asks the cache first: one general error for every address."""
+		self.web_request()
+		outcomes = []
+		with (
+			patch.object(frappe.cache, "set", side_effect=RedisConnectionError("no cache")),
+			patch.object(frappe, "enqueue") as enqueue,
+		):
+			for address in ADDRESSES:
+				frappe.clear_messages()
+				with self.assertRaises(RedisConnectionError) as refused:
+					self.method(address)
+				outcomes.append((str(refused.exception), list(frappe.local.message_log)))
+		enqueue.assert_not_called()
+		self.assertEqual(outcomes, [("no cache", [])] * len(ADDRESSES))
+
+	def test_a_request_over_https_gets_https_addresses_of_the_site(self):
+		self.unconfigured_address()
+		other = "other.example.com"
+		for https, request in (
+			(True, {"headers": {"X-Forwarded-Proto": "https", "Host": other}}),
+			(True, {"base_url": f"https://{other}"}),
+			(False, {"headers": {"Host": other}}),
+			(False, {"base_url": f"https://{other}", "headers": {"X-Forwarded-Proto": "http"}}),
+		):
+			told, addresses = self.letter_after(**request)
+			self.assertEqual(told, https, request)
+			self.assertEqual(addresses, [("https" if https else "http", frappe.local.site)] * 3, request)
+			self.assertNotIn("host_name", frappe.local.conf)
+
+	def test_a_configured_address_of_the_site_stays(self):
+		self.unconfigured_address()
+		for name in ("host_name", "hostname"):
+			with patch.dict(frappe.local.conf, {name: "http://configured.example.com"}):
+				told, addresses = self.letter_after(headers={"X-Forwarded-Proto": "https"})
+				self.assertTrue(told)
+				self.assertEqual(addresses, [("http", "configured.example.com")] * 3, name)
+				self.assertEqual(frappe.local.conf[name], "http://configured.example.com")
+
+	def test_the_jobs_configuration_is_put_back(self):
+		self.unconfigured_address()
+		for former in ({}, {"host_name": ""}):
+			_messages, job = self.ask(PERSON)
+			frappe.local.conf.update(former)
+			seen = []
+
+			def fail(address, seen=seen):
+				seen.append(frappe.local.conf.host_name)
+				raise RuntimeError("no letter")
+
+			with patch.object(frappe, "get_attr", return_value=fail), self.assertRaises(RuntimeError):
+				sign_in.send_reset(job["ticket"], job["lang"], True)
+			self.assertEqual(seen, [f"https://{frappe.local.site}"])
+			names = ("host_name", "hostname")
+			self.assertEqual({name: frappe.local.conf[name] for name in names if name in frappe.local.conf}, former)
+
+	def test_a_letter_that_was_lost_leaves_a_line(self):
+		lines = []
+		for address in (PERSON, NOBODY, ""):
+			_messages, job = self.ask(address)
+			if address:
+				frappe.cache.delete(frappe.cache.make_key(sign_in._ADDRESS_KEY + job["ticket"]))
+			with patch.object(frappe, "logger") as logger, patch.object(frappe, "sendmail") as sendmail:
+				sign_in.send_reset(job["ticket"], job["lang"])
+			sendmail.assert_not_called()
+			lines.append([(*call.args, *logger.call_args.args) for call in logger.return_value.error.call_args_list])
+		# One fixed line for each of the two, and none for an empty address.
+		self.assertEqual(lines, [[(sign_in._ADDRESS_GONE, "sopho_lms")]] * 2 + [[]])
+		self.assertNotIn("@", sign_in._ADDRESS_GONE)
+
+	def test_the_job_in_frappes_runner(self):
+		_messages, job = self.ask(PERSON)
+		self.addCleanup(lambda: hasattr(frappe.local, "job") and delattr(frappe.local, "job"))
+		arguments = {name: job[name] for name in ("ticket", "lang", "https")}
+		with patch.object(frappe, "sendmail") as sendmail, patch.object(frappe.db, "commit") as commit:
+			execute_job(frappe.local.site, job["method"][0], None, "sopho_lms test", arguments, is_async=False)
+		self.assertEqual(sendmail.call_args.kwargs["recipients"], PERSON)
+		sendmail.assert_called_once()
+		commit.assert_called()
+
+	def test_a_signed_in_user_asks_for_their_own_address(self):
+		with self.set_user("Guest"):
+			as_guest, _job = self.ask(PERSON)
+		with self.set_user(PERSON):
+			messages, job = self.ask(PERSON)
+			with patch.object(frappe, "sendmail") as sendmail:
+				sign_in.send_reset(job["ticket"], job["lang"], job["https"])
+		self.assertEqual(messages, as_guest)
+		sendmail.assert_called_once()
+		self.assertEqual(sendmail.call_args.kwargs["recipients"], PERSON)
+
+	def test_arguments_are_checked_as_frappes_method_checks_them(self):
+		def outcome(method, arguments):
+			# By name, as a request's arguments arrive.
+			try:
+				method(**arguments)
+			except Exception as error:
+				return type(error)
+
+		frappes = frappe.get_attr(sign_in.RESET_PASSWORD)
+		with patch.object(frappe, "enqueue") as enqueue, patch.object(frappe, "sendmail") as sendmail:
+			for arguments in ({}, *({"user": value} for value in (None, 5, True, [PERSON], {"user": PERSON}))):
+				theirs = outcome(frappes, arguments)
+				self.assertIsNotNone(theirs, arguments)
+				self.assertIs(outcome(self.method, arguments), theirs, arguments)
+		enqueue.assert_not_called()
+		sendmail.assert_not_called()
+
+	def test_unusual_unicode_ends_as_in_frappes_method(self):
+		local, domain = PERSON.split("@")
+		for address in (
+			PERSON.upper(),
+			PERSON.replace("e", "\u00e9"),
+			f"{local}\u202e@{domain}",
+			f"{PERSON}\x00",
+			f"\uff33{PERSON[1:]}",
+			f"\U0001f600@{domain}",
+			f"\ud800@{domain}",
+		):
+			with patch.object(frappe, "sendmail") as sendmail, patch.object(frappe, "log_error"):
+				frappe.get_attr(sign_in.RESET_PASSWORD)(address)
+				theirs = [call.kwargs["recipients"] for call in sendmail.call_args_list]
+				ours = [letter["recipients"] for letter in self.run_job(address)]
+			self.assertEqual(ours, theirs, ascii(address))
 
 
 class TestEmailLinkSignIn(NoNetwork, IntegrationTestCase):

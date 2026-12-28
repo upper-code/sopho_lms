@@ -36,7 +36,8 @@ passed on as the client sent it, a client would name its own IP and its multipli
   around the function LMS's rate limit wraps (not LMS's limited one, which would count again), or
   around this app's own in its place (lms_compat.ANSWERED_HERE: the password reset, sign_in.py).
   Nothing of LMS is patched. A method whose shape is not the expected one is served as LMS
-  serves it (lms_compat.check() reports it).
+  serves it (lms_compat.check() reports it), except a method of ANSWERED_HERE, which stays this
+  app's own function under a limit of this module's (_own_limit).
 - The sign-in lockout: Frappe counts a client IP's consecutive failed sign-ins (LoginAttemptTracker,
   System Settings allow_consecutive_login_attempts within allow_login_after_fail seconds; a
   success resets it). For an allow-listed IP the before_login trigger moves Frappe's count into a
@@ -346,8 +347,21 @@ def _code_of(function, filename: str) -> bool:
 	return code is not None and os.path.realpath(code.co_filename) == os.path.realpath(filename)
 
 
+def _own_limit(original) -> dict:
+	"""For the password reset (lms_compat.ANSWERED_HERE) when Frappe's limit cannot be read off its
+	method: the site's password_reset_limit (3 without one, as Frappe's get_password_reset_limit) an
+	hour per IP, on the method's own counter."""
+	return {
+		"limit": lambda: frappe.get_system_settings("password_reset_limit") or 3,
+		"seconds": 60 * 60,
+		"methods": "ALL",
+		"counter": f"{original.__module__}.{original.__qualname__}",
+	}
+
+
 def build(method: str):
-	"""The override of one LMS method: LMS's own when its shape is not the expected one. A method
+	"""The override of one LMS method: LMS's own when its shape is not the expected one -- a method
+	this app answers itself (ANSWERED_HERE) then stays this app's, under _own_limit. A method
 	that shows people to a guest (public_access.GUEST_VIEWS) keeps its guest view either way: around the
 	function the rate limit wraps, or around LMS's own whitelisted method."""
 	from frappe.rate_limiter import rate_limit
@@ -358,7 +372,10 @@ def build(method: str):
 	original = frappe.get_attr(method)
 	limit = limit_of(original)
 	if limit is None or not isinstance(limit["seconds"], int):
-		return public_access.guarded(method, original)
+		# A method that is no longer public does not become public here.
+		if method not in ANSWERED_HERE or original not in frappe.whitelisted:
+			return public_access.guarded(method, original)
+		limit = _own_limit(original)
 	base = limit["limit"]
 
 	def widened() -> int:

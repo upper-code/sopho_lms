@@ -426,7 +426,12 @@ def _check_rate_limits() -> list[str]:
 				problems.append(f"{method} cannot be imported: {e!r}")
 			continue
 		if found is None:
-			problems.append(f"{method} is no longer a whitelisted method limited per IP (ip_limits serves the original)")
+			served = (
+				f"ip_limits still answers with {ANSWERED_HERE[method]} if it is public, under its own limit"
+				if method in ANSWERED_HERE
+				else "ip_limits serves the original"
+			)
+			problems.append(f"{method} is no longer a whitelisted method limited per IP ({served})")
 			continue
 		actual = None if callable(found["limit"]) else found["limit"]
 		if (actual, found["seconds"]) != (limit, seconds):

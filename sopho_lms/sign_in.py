@@ -5,11 +5,14 @@
 
 - The password-reset letter is prepared and sent by a background job; the request only accepts the
   address. ip_limits builds its override of Frappe's method (RESET_PASSWORD) around accept_reset,
-  with Frappe's rate limit, and Frappe's method runs in the job unchanged.
+  with Frappe's rate limit, and Frappe's method runs in the job unchanged. A request over https gets a
+  letter with https addresses of the site.
 - The sign-in by an e-mailed link (System Settings.login_with_email_link) is the company's choice: off
   when this app is installed or updated for the first time (a patch) unless it is the only way in, on by
   the operator when the company asks (set_email_link). The setting itself holds the decision: it stays through every migrate
   and goes with the site's database."""
+
+from contextlib import contextmanager
 
 import frappe
 from frappe import _
@@ -24,6 +27,8 @@ _ADDRESS_KEY = "sopho_lms:password_reset:"
 ADDRESS_TTL = 60 * 60
 # Longer than any address (RFC 3696: 320 at most; User.email holds 140).
 ADDRESS_LIMIT = 320
+# In the app's log when the job's key is not in the cache: fixed, the same for every request.
+_ADDRESS_GONE = "sopho_lms: a password-reset letter was not sent: its address is no longer in the cache"
 
 
 class LetterNotQueued(frappe.ValidationError):
@@ -43,7 +48,9 @@ def accept_reset(user: str) -> None:
 	try:
 		# Not set_value, which says nothing when Redis does not answer.
 		frappe.cache.set(frappe.cache.make_key(key), address.encode("utf-8", "surrogatepass"), ex=ADDRESS_TTL)
-		frappe.enqueue(send_reset, queue="short", ticket=ticket, lang=frappe.local.lang)
+		frappe.enqueue(
+			send_reset, queue="short", ticket=ticket, lang=frappe.local.lang, https=_came_over_https()
+		)
 	except Exception as error:
 		_not_queued(key, error)
 	frappe.msgprint(
@@ -52,6 +59,15 @@ def accept_reset(user: str) -> None:
 		),
 		title=_("Password Reset"),
 	)
+
+
+def _came_over_https() -> bool:
+	"""By X-Forwarded-Proto, as frappe.utils.get_host_name_from_request reads it, and without that header
+	by the request's own scheme. False without a request."""
+	request = getattr(frappe.local, "request", None)
+	if not request:
+		return False
+	return (request.headers.get("X-Forwarded-Proto") or request.scheme) == "https"
 
 
 def _not_queued(key: str, error: Exception):
@@ -77,21 +93,51 @@ def _not_queued(key: str, error: Exception):
 		raise refusal from None
 
 
-def send_reset(ticket: str, lang: str) -> None:
-	"""The job: Frappe's method for the address, in the language of the request. The address is taken
-	out of the cache first, in one step, so a job runs for it once. Redis that does not answer fails the job."""
+def send_reset(ticket: str, lang: str, https: bool = False) -> None:
+	"""The job: Frappe's method for the address, in the language of the request and, for a request over
+	https, with https addresses (_site_over_https). The address is taken out of the cache first, in one
+	step, so a job runs for it once. A key that is not there leaves a line in the app's log. Redis that
+	does not answer fails the job."""
 	key = frappe.cache.make_key(_ADDRESS_KEY + ticket)
 	with frappe.cache.pipeline() as redis:
 		redis.get(key)
 		redis.delete(key)
-		address = (redis.execute()[0] or b"").decode("utf-8", "surrogatepass")
+		stored = redis.execute()[0]
+	if stored is None:
+		# Expired or cleared.
+		frappe.logger("sopho_lms").error(_ADDRESS_GONE)
+		return
+	address = stored.decode("utf-8", "surrogatepass")
 	# As a request in maintenance mode, which may only read: no letter leaves a closed site.
 	if not address or frappe.conf.maintenance_mode:
 		return
 	frappe.local.lang = lang
 	# Not limited again: Frappe's rate limit counts requests only.
-	frappe.get_attr(RESET_PASSWORD)(address)
+	with _site_over_https(https):
+		frappe.get_attr(RESET_PASSWORD)(address)
 	frappe.clear_messages()
+
+
+@contextmanager
+def _site_over_https(https: bool):
+	"""frappe.utils.get_url builds a letter's addresses, and in a job it has no request to take the scheme
+	from. For a request over https, on a site that configures no address of its own (host_name,
+	hostname), the job's configuration names the site over https: the site's own name, never the
+	request's Host. frappe.local.conf is this job's own dictionary (frappe.init reads it anew for each
+	job), and it gets its former state back."""
+	conf = frappe.local.conf
+	if not https or conf.host_name or conf.hostname:
+		yield
+		return
+	present, former = "host_name" in conf, conf.host_name
+	conf.host_name = "https://" + frappe.local.site
+	try:
+		yield
+	finally:
+		if present:
+			conf.host_name = former
+		else:
+			del conf["host_name"]
 
 
 # --- The sign-in by an e-mailed link ---------------------------------------------------------------

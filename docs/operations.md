@@ -88,7 +88,7 @@ minute.
 | `erasedFiles` | `left`: files of erased people [still on the disk](privacy.md#files-on-disk); `oldestDays`: for how many days the oldest, `null` without any | `left` 0 |
 | `retentionLate` | daily clean-ups that are late while the scheduler is in order | 0 |
 | `publicSurfaces` | what is open to guests | what the company asked for |
-| `emailLinkSignIn` | whether the [sign-in by an e-mailed link](site-policy.md#the-sign-ins-letters) is on | `false`; `true` where the company asked for it, or where it was the only way in at the installation or the first update |
+| `emailLinkSignIn` | whether the [sign-in by an e-mailed link](site-policy.md#the-sign-ins-letters) is on | `false`; `true` where the company asked for it, or where it was the only way in at the installation or the first update. `null`: it could not be read |
 | `paymentRetentionYears` | term of the payment archive; 0 when none is kept | the company's term |
 | `paymentArchiveReaders` | enabled users with the role `Sopho Payment Archive` | the number the company decided |
 | `connector` | `interface` (3), `problems`, `connectors` (the installed ones) | `problems` 0 |

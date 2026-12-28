@@ -219,9 +219,11 @@ lock itself out. The file `sopho_ip_limits.json` gives named networks a multiple
 | sign-up, mails and reports about a job post, LMS's uploads, which are counted per user (`RATE_LIMITED_KEPT`); the framework's comments, contact form, web forms | as upstream has them |
 
 Each overridden method is built from the original, with the same whitelisting, counter and window. One whose shape is
-not the expected one is served as upstream serves it, and reported. When many people of one school sign in at the same
-moment, the count of failures is approximate. A fault here never fails a sign-in: the address then counts as not
-listed, and the fault is logged at most once an hour.
+not the expected one is served as upstream serves it, and reported. The password reset is the exception: it stays this
+app's own ([below](#the-sign-ins-letters)), limited to `password_reset_limit` of System Settings (3 without one) an hour
+per IP address, multiplied for a listed network, and is reported all the same. When many people of one school sign in at
+the same moment, the count of failures is approximate. A fault here never fails a sign-in: the address then counts as
+not listed, and the fault is logged at most once an hour.
 
 ## The sign-in's letters
 
@@ -234,11 +236,19 @@ framework's own method runs in the job, and the framework's limit per IP address
 - The address waits in the site's Redis cache until the job takes it, an hour at most; the job's arguments hold a random
   key (its record names the session's user, as every job's). After that hour, when the cache is cleared meanwhile
   (`clear-cache`, an update, the erasure of a person) or when a worker dies, the letter is lost: the person asks again.
+  A job that finds its key gone leaves a line in the app's log (`sopho_lms.log`).
 - A new letter replaces the link of an earlier one. Letters may arrive out of order: if a link does not work, ask for a new one.
-- The letter is in the language of the request. An address longer than 320 characters counts as empty.
-- When the queue takes no job (Redis is down, too many jobs are waiting), the person reads that the letter cannot be sent
-  now (status 500). The app's log and the Error Log get the error's class, as far as they can be written.
-- A request or a job in `maintenance_mode` sends nothing.
+- The letter is in the language of the request. An address longer than 320 characters counts as empty: the page shows
+  the usual message.
+- The letter's addresses name the site, never the request's `Host`. When the request came over https
+  (`X-Forwarded-Proto`, without it the request's own scheme) and the site configures neither `host_name` nor `hostname`,
+  they are https ones.
+- When the Redis cache does not answer, the framework's limit, which asks it first, fails the request: the page shows the
+  framework's general error (status 500).
+- When the queue takes no job (its Redis is down, too many jobs are waiting), the person reads that the letter cannot be
+  sent now (status 500). The app's log and the Error Log get the error's class, as far as they can be written.
+- A request or a job in `maintenance_mode` sends nothing; the page shows the usual message (with
+  `allow_reads_during_maintenance` off, the framework refuses the request itself).
 
 The site needs a running worker of the queue `short` for these letters. `lms_compat.check()` reports a framework whose
 method takes other arguments.
@@ -249,6 +259,8 @@ installation of this app and after the first update that has this setting, unles
 ```sh
 echo '{"on": true}' | bench --site <site> sopho-lms email_link_sign_in --input -
 ```
+
+A link mailed before the switch was turned off works until its own expiry (`login_with_email_link_expiry`, in minutes).
 
 The setting itself holds the decision. No migrate changes it, and it goes with the site's database into a backup and out
 of it. The owner cannot switch it: System Settings are a System Manager's.

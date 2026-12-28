@@ -16,7 +16,8 @@ behaviour. The connector interface, the erase profiles and the capabilities of t
 - Erasing no longer deletes the target of a symbolic link inside the files folders; the file is counted in `filesLeft`
   until the operator has dealt with the link.
 - The password-reset letter is prepared and sent by a background job; the request only accepts the address. A worker of the
-  queue `short` must run.
+  queue `short` must run. A request over https gets https addresses in the letter, on a site that configures no
+  `host_name` too; a job that finds its address gone from the cache leaves a line in the app's log.
 - The sign-in by an e-mailed link is the company's choice: off until the operator switches it on with the new function
   `email_link_sign_in`; `info()` has `emailLinkSignIn`. Needs a migrate.
 - A failed part of `info()` is logged by the error's class, code and place in the code, without the traceback.
