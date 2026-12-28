@@ -254,6 +254,9 @@ What waits to be written would bring the person back, so it is purged before and
 - rate-limit counters named by the address;
 - requests that the framework's Recorder and Monitor hold about the person.
 
+An address given for a [password reset](site-policy.md#the-sign-ins-letters) that no worker has taken yet is not looked for:
+its entry is gone within an hour, and the job finds no user to write to.
+
 ### Background jobs
 
 The records of the bench's jobs for this site are purged before and after the commit (`privacy.purge_job_records`):

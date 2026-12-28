@@ -119,6 +119,10 @@ FRAPPE_RATE_LIMITED = {
 	"frappe.www.login.send_login_link": (None, 60 * 60),
 	"frappe.www.login.login_via_key": (None, 60 * 60),
 }
+# Limited methods this app answers itself, under the same limit -> its function (ip_limits.build).
+ANSWERED_HERE = {
+	"frappe.core.doctype.user.user.reset_password": "sopho_lms.sign_in.accept_reset",
+}
 
 
 def rate_limited() -> dict:
@@ -429,6 +433,10 @@ def _check_rate_limits() -> list[str]:
 			problems.append(
 				f"{method} is limited to {found['limit']!r} in {found['seconds']!r}s, ({limit}, {seconds}) expected"
 			)
+		if method in ANSWERED_HERE:
+			theirs, ours = (inspect.signature(function) for function in (found["function"], frappe.get_attr(ANSWERED_HERE[method])))
+			if _shape(theirs) != _shape(ours):
+				problems.append(f"{ANSWERED_HERE[method]}{ours} no longer matches Frappe's {method}{theirs}")
 		chosen = (hooks.get(method) or [None])[-1]
 		if chosen != ip_limits.overrides()[method]:
 			problems.append(f"/api/method/{method} is not overridden by ip_limits (override: {chosen})")

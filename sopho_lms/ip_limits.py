@@ -33,7 +33,8 @@ passed on as the client sent it, a client would name its own IP and its multipli
   password reset, the e-mailed sign-in link (lms_compat.FRAPPE_RATE_LIMITED) -- is overridden (hooks.override_whitelisted_methods) by a
   method built here from LMS's own: the same whitelisting (guest, HTTP methods), the same rate
   limit -- its counter, its window, its methods -- with the limit multiplied for the client's IP,
-  around the function LMS's rate limit wraps (not LMS's limited one, which would count again).
+  around the function LMS's rate limit wraps (not LMS's limited one, which would count again), or
+  around this app's own in its place (lms_compat.ANSWERED_HERE: the password reset, sign_in.py).
   Nothing of LMS is patched. A method whose shape is not the expected one is served as LMS
   serves it (lms_compat.check() reports it).
 - The sign-in lockout: Frappe counts a client IP's consecutive failed sign-ins (LoginAttemptTracker,
@@ -352,6 +353,7 @@ def build(method: str):
 	from frappe.rate_limiter import rate_limit
 
 	from sopho_lms import public_access
+	from sopho_lms.lms_compat import ANSWERED_HERE
 
 	original = frappe.get_attr(method)
 	limit = limit_of(original)
@@ -363,9 +365,10 @@ def build(method: str):
 		value = base() if callable(base) else base
 		return max(1, int(cint(value) * multiplier()))
 
+	function = frappe.get_attr(ANSWERED_HERE[method]) if method in ANSWERED_HERE else limit["function"]
 	limited = rate_limit(
 		limit=widened, seconds=limit["seconds"], methods=limit["methods"], endpoint=limit["counter"]
-	)(public_access.guest_view(method, limit["function"]))
+	)(public_access.guest_view(method, function))
 	return frappe.whitelist(
 		allow_guest=original in frappe.guest_methods,
 		xss_safe=original in frappe.xss_safe_methods,

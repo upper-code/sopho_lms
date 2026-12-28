@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 """What the site's operator and their tooling call on a site: info(), the readiness card; the privacy
-functions (capability privacy.v1: privacy.py); apply_uploads (the uploads' list again after a restore);
+functions (capability privacy.v1: privacy.py); apply_uploads (the uploads' list again after a restore); email_link_sign_in (sign_in.py);
 the commands after a restore (restore_ops.py). The operations on a whole site (capability siteOps.v1)
 are in site_operations.py. The module's name and its functions' are a contract with that tooling.
 
@@ -21,7 +21,7 @@ import frappe
 
 def info() -> dict:
 	"""{"version", "capabilities", "ownerPolicy", "ownerPolicyProblems", "egressProblems",
-	"privacyProfiles", "privacyProblems", "erasedFiles", "retentionLate", "privacyOpen", "publicSurfaces",
+	"privacyProfiles", "privacyProblems", "erasedFiles", "retentionLate", "privacyOpen", "publicSurfaces", "emailLinkSignIn",
 	"paymentRetentionYears", "paymentArchiveReaders", "connector"}: the app's version, the
 	capabilities offered to the operator's tooling (privacy.v1, siteOps.v1), the version of the
 	server-side limits on what the site's owner may set (owner_policy.POLICY_VERSION) -- a site
@@ -45,7 +45,8 @@ def info() -> dict:
 	A site just made, resumed or restored is late until its scheduler had the time to run: worth an alarm after a
 	day or two, no reason to keep it closed), what privacy.v1 still lacks on this version (privacyOpen: privacy.OPEN
 	-- empty now; a site with any takes no real data, docs/operations.md), the surfaces the company opened to guests
-	(publicSurfaces: public_access.opened(), names of public_access.SURFACES), the term of the payment archive in
+	(publicSurfaces: public_access.opened(), names of public_access.SURFACES), whether the sign-in by an e-mailed
+	link is on (emailLinkSignIn: None when it cannot be read), the term of the payment archive in
 	years (paymentRetentionYears: 6, or the company's shorter one, 0 when it keeps none) and how many enabled users
 	hold its role (paymentArchiveReaders: a count, no names), and the connector interface (connector: {"interface":
 	the version this sopho_lms offers, "problems": what connector.check_connectors finds on this site -- None when
@@ -59,6 +60,7 @@ def info() -> dict:
 		privacy,
 		public_access,
 		retention,
+		sign_in,
 		site_operations,
 	)
 
@@ -76,6 +78,7 @@ def info() -> dict:
 			"retentionLate": _count_problems("retention", "sopho_lms.retention.late_jobs"),
 			"privacyOpen": list(privacy.OPEN),
 			"publicSurfaces": public_access.opened(),
+			"emailLinkSignIn": _read("email_link", sign_in.email_link_is_on),
 			"paymentRetentionYears": privacy.payment_retention_years(),
 			"paymentArchiveReaders": privacy.payment_archive_readers(),
 			"connector": connector.status_card(),
@@ -162,6 +165,15 @@ def apply_uploads() -> dict:
 		# The value as written, not a cache's: the count is of this list.
 		"uploads": len(owner_policy.upload_problems(after)),
 	}
+
+
+def email_link_sign_in(on: bool | None = None) -> dict:
+	"""The sign-in by an e-mailed link: whether it is on ({"status": "ok", "on"}), or switched
+	({"status": "applied", "on", "changed"}). Refused: invalidOn; onlyWayIn, switching it off while the
+	password sign-in is off and no other way in is on."""
+	from sopho_lms import sign_in
+
+	return sign_in.set_email_link(on)
 
 
 # --- The operator's commands after a restore (restore_ops.py) --------------------------------

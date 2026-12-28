@@ -17,9 +17,11 @@ def after_install():
 		add_sidebar_link(link["route"])
 	# The users the site had before this app (Frappe marks an app's patches done on install, without
 	# running them: subjects_for_existing_users does not run here).
-	from sopho_lms import privacy
+	from sopho_lms import privacy, sign_in
 
 	privacy.ensure_subjects()
+	# Once: what the operator decides later stays (patches/v1/email_link_sign_in for the sites from before).
+	sign_in.switch_off_email_link()
 	after_migrate()
 
 

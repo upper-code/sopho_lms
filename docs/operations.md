@@ -57,13 +57,17 @@ fault of the erasure leaves the person restricted ([privacy.md](privacy.md#funct
 
 | Functions | Described in |
 |---|---|
-| `info`, `apply_uploads` | here |
+| `info`, `apply_uploads`, `email_link_sign_in` | here |
 | `clean_demo`, `set_up_site`, `stop_jobs`, `list_jobs`, `enable_scheduler`, `quiesce`, `resume`, `after_restore`, `after_update` | [here](#functions-of-siteopsv1) |
 | `subject_of`, `restrict_subject`, `erase_subject`, `export_subject`, `apply_markers`, `sweep_orphan_files`, `export_company` | [privacy.md](privacy.md#functions) |
 | `mark_lost`, `mark_successor_lost`, `dangling_placement_links`, `record_manual_result` | [reissue-and-restore.md](reissue-and-restore.md#after-a-restore) |
 
 `apply_uploads()` sets the list of allowed upload types again, as every migrate does:
 `{"status": "applied", "changed", "allowedFileExtensions", "uploads"}`; `uploads` counts the problems left, 0.
+
+`email_link_sign_in(on=null)` reads or switches the [sign-in by an e-mailed link](site-policy.md#the-sign-ins-letters).
+Without an argument: `{"status": "ok", "on"}`; with `true` or `false`: `{"status": "applied", "on", "changed"}`, or `refused`
+with `reason` `invalidOn` or `onlyWayIn` (it is the only way in and stays on).
 
 ## `info()`: the readiness card
 
@@ -83,6 +87,7 @@ minute.
 | `erasedFiles` | `left`: files of erased people [still on the disk](privacy.md#files-on-disk); `oldestDays`: for how many days the oldest, `null` without any | `left` 0 |
 | `retentionLate` | daily clean-ups that are late while the scheduler is in order | 0 |
 | `publicSurfaces` | what is open to guests | what the company asked for |
+| `emailLinkSignIn` | whether the [sign-in by an e-mailed link](site-policy.md#the-sign-ins-letters) is on | `false`, or what the company asked for |
 | `paymentRetentionYears` | term of the payment archive; 0 when none is kept | the company's term |
 | `paymentArchiveReaders` | enabled users with the role `Sopho Payment Archive` | the number the company decided |
 | `connector` | `interface` (3), `problems`, `connectors` (the installed ones) | `problems` 0 |
@@ -307,7 +312,7 @@ the archived payments. Export what you must keep. Files of erased people that ar
 | Restored | LMS's certificate format: enabled, the default again where this app's was, and on the certificates that used this app's |
 | Removed | the sidebar's links to `/sopho/results` and `/sopho/source`, also ones you added |
 | Open again at once | everything that was refused by code: guests see what LMS shows them, requests from other sites are answered, lessons and certificates complete without the external exam; people who were restricted are only disabled users now, and can be enabled again |
-| Stays as it was set | log terms, upload types, telemetry, update notices, MCP and the switches of Flow off, stopped jobs, the PDF generator, the disabled language `eo`, the unpublished forms for data requests, the site's name |
+| Stays as it was set | log terms, upload types, telemetry, update notices, MCP and the switches of Flow off, stopped jobs, the PDF generator, the disabled language `eo`, the unpublished forms for data requests, the sign-in by an e-mailed link, the site's name |
 | Stays | the keys in the site config; a connector removes its own when it is uninstalled |
 
 The switches that stay are the site's own settings now; loosening them is the operator's decision. LMS makes its OAuth
@@ -375,5 +380,6 @@ that has Chromium; `PlutoPrint` becomes `wkhtmltopdf`, because it loads Google F
 **Mail.** The site can send mail, and at least one enabled user holds Moderator: people's
 [requests about their data](privacy.md#requests-of-a-person) go there.
 
-**The company's decisions**, to be recorded before you act on them: which surfaces are open to guests, who gets the role
+**The company's decisions**, to be recorded before you act on them: which surfaces are open to guests, the
+[sign-in by an e-mailed link](site-policy.md#the-sign-ins-letters), who gets the role
 `Sopho Payment Archive`, a shorter term of the payment archive.

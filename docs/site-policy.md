@@ -10,6 +10,7 @@ with hooks, permission hooks, overrides of single methods and settings, and two 
 - [Logs and deleted documents](#logs-and-deleted-documents)
 - [Requests from other sites](#requests-from-other-sites)
 - [Rate limits and shared networks](#rate-limits-and-shared-networks)
+- [The sign-in's letters](#the-sign-ins-letters)
 - [What the owner may set](#what-the-owner-may-set)
 - [Uploads](#uploads)
 - [Closed features: Flow, MCP, trial feedback](#closed-features)
@@ -221,6 +222,35 @@ Each overridden method is built from the original, with the same whitelisting, c
 not the expected one is served as upstream serves it, and reported. When many people of one school sign in at the same
 moment, the count of failures is approximate. A fault here never fails a sign-in: the address then counts as not
 listed, and the fault is logged at most once an hour.
+
+## The sign-in's letters
+
+Code: `sopho_lms/sign_in.py`.
+
+**The password reset.** The letter is prepared and sent by a background job; the request only accepts the address. The
+framework's own method runs in the job, and the framework's limit per IP address applies to the request.
+
+- The job runs in the queue `short`, with that queue's time limit.
+- The job's arguments hold a random key, not the address. The address waits in the site's Redis cache until the job takes
+  it, an hour at most. After that, after a `clear-cache` or when a worker dies, the letter is lost: the person asks again.
+- The letter is in the language of the request. An address longer than 320 characters counts as empty.
+- When the queue takes no job (Redis is down, too many jobs are waiting), the person reads that the letter cannot be sent
+  now (status 500), and the Error Log gets the error's class alone.
+- In `maintenance_mode` the job sends nothing.
+
+The site needs a running worker of the queue `short` for these letters. `lms_compat.check()` reports a framework whose
+method takes other arguments.
+
+**The sign-in by an e-mailed link** (System Settings, `login_with_email_link`) is the company's choice. It is off after the
+installation of this app and after the first update that has this setting. Switch it on when the company asks, and record that:
+
+```sh
+echo '{"on": true}' | bench --site <site> sopho-lms email_link_sign_in --input -
+```
+
+The setting itself holds the decision. No migrate changes it, and it goes with the site's database into a backup and out
+of it. The owner cannot switch it: System Settings are a System Manager's. It stays on where it is the only way in, that is, where the
+password sign-in is off and neither a social login nor LDAP is on.
 
 ## What the owner may set
 

@@ -58,6 +58,8 @@ FUNCTIONS = (
 	"export_company",
 	# The uploads' list again after a restore (factory.apply_uploads: owner_policy.apply_uploads).
 	"apply_uploads",
+	# The sign-in by an e-mailed link: read, or switched as the company asks (sign_in.py).
+	"email_link_sign_in",
 	# The operator's commands after a restore (restore_ops.py).
 	"mark_lost",
 	"mark_successor_lost",

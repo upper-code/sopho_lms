@@ -30,6 +30,8 @@ opens it again.
 | Guests no longer see instructors, reviews, certificates and the job board | `sopho_lms_public_surfaces` | no |
 | Guests no longer see profiles, site statistics and LMS's pages outside the storefront | no switch | no |
 | The sign-up pages lead to the sign-in, whatever the sign-up setting says ([limits](#known-limits)) | no switch | no |
+| The password-reset letter is sent by a background job; it needs a running worker ([details](docs/site-policy.md#the-sign-ins-letters)) | no switch | no |
+| The sign-in by an e-mailed link is off until the operator switches it on | the operator's command `email_link_sign_in`, or System Settings | no |
 | Requests that another site makes the browser send are refused; so is a session id in a URL (`bench browse --user`) | `sopho_lms_cross_site_methods`, for single methods | no |
 | The framework's own "download my data" and "delete my account" are refused and lead to `/sopho/privacy` | no switch | no |
 | Merging two users is refused, and so is merging courses or lessons that hold external material | no switch | no |

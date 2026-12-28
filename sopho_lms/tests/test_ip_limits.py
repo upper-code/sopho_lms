@@ -191,7 +191,8 @@ class TestIpLimits(NoNetwork, IntegrationTestCase):
 			if method in public_access.GUEST_VIEWS:
 				self.assertEqual(inner.sopho_guest_view, public_access.GUEST_VIEWS[method], method)
 				inner = inner.__wrapped__
-			self.assertIs(inner, ip_limits.limit_of(original)["function"])
+			answered_here = lms_compat.ANSWERED_HERE.get(method)
+			self.assertIs(inner, frappe.get_attr(answered_here) if answered_here else ip_limits.limit_of(original)["function"], method)
 			self.assertEqual(ip_limits.limit_of(override)["counter"], ip_limits.limit_of(original)["counter"])
 		# A URL LMS's own hook sends to a limited method gets the same override.
 		for url, method in lms_compat.RATE_LIMITED_URLS.items():
