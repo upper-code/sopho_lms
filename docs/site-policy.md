@@ -234,7 +234,7 @@ framework's own method runs in the job, and the framework's limit per IP address
 - The address waits in the site's Redis cache until the job takes it, an hour at most; the job's arguments hold a random
   key (its record names the session's user, as every job's). After that hour, when the cache is cleared meanwhile
   (`clear-cache`, an update, the erasure of a person) or when a worker dies, the letter is lost: the person asks again.
-- Of two letters the link in the one prepared last works; with several workers it need not arrive last.
+- A new letter replaces the link of an earlier one. Letters may arrive out of order: if a link does not work, ask for a new one.
 - The letter is in the language of the request. An address longer than 320 characters counts as empty.
 - When the queue takes no job (Redis is down, too many jobs are waiting), the person reads that the letter cannot be sent
   now (status 500). The app's log and the Error Log get the error's class, as far as they can be written.
@@ -244,7 +244,7 @@ The site needs a running worker of the queue `short` for these letters. `lms_com
 method takes other arguments.
 
 **The sign-in by an e-mailed link** (System Settings, `login_with_email_link`) is the company's choice. It is off after the
-installation of this app and after the first update that has this setting. Switch it on when the company asks, and record that:
+installation of this app and after the first update that has this setting, unless it is the only way in (below). Switch it on when the company asks, and record that:
 
 ```sh
 echo '{"on": true}' | bench --site <site> sopho-lms email_link_sign_in --input -
@@ -254,7 +254,7 @@ The setting itself holds the decision. No migrate changes it, and it goes with t
 of it. The owner cannot switch it: System Settings are a System Manager's.
 
 Where the link is the only way in (the password sign-in is off, and neither a configured social login nor LDAP is on),
-the installation and the update print that it stays on, and nothing looks at it again. The function refuses there too
+the installation and the update print that it stays on, and later migrates do not try again. The function refuses there too
 (`onlyWayIn`): switch the link off once there is another way in.
 
 ## What the owner may set

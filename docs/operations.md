@@ -66,8 +66,9 @@ fault of the erasure leaves the person restricted ([privacy.md](privacy.md#funct
 `{"status": "applied", "changed", "allowedFileExtensions", "uploads"}`; `uploads` counts the problems left, 0.
 
 `email_link_sign_in(on=null)` reads or switches the [sign-in by an e-mailed link](site-policy.md#the-sign-ins-letters).
-Without an argument it answers `{"status": "ok", "on": false}`; with `true` or `false`
-`{"status": "applied", "on": true, "changed": true}`, or `refused` with `reason` `invalidOn` or `onlyWayIn` (it is the only way in and stays on).
+Without an argument it answers, for example, `{"status": "ok", "on": false}`; with `true` or `false`, for example,
+`{"status": "applied", "on": true, "changed": true}`. `on` is the state after the call, `changed` whether the call changed
+it. Or `refused` with `reason` `invalidOn`, or `onlyWayIn` (it is the only way in and stays on).
 
 ## `info()`: the readiness card
 
@@ -87,7 +88,7 @@ minute.
 | `erasedFiles` | `left`: files of erased people [still on the disk](privacy.md#files-on-disk); `oldestDays`: for how many days the oldest, `null` without any | `left` 0 |
 | `retentionLate` | daily clean-ups that are late while the scheduler is in order | 0 |
 | `publicSurfaces` | what is open to guests | what the company asked for |
-| `emailLinkSignIn` | whether the [sign-in by an e-mailed link](site-policy.md#the-sign-ins-letters) is on | `false`; `true` where the company asked for it, or where it is the only way in |
+| `emailLinkSignIn` | whether the [sign-in by an e-mailed link](site-policy.md#the-sign-ins-letters) is on | `false`; `true` where the company asked for it, or where it was the only way in at the installation or the first update |
 | `paymentRetentionYears` | term of the payment archive; 0 when none is kept | the company's term |
 | `paymentArchiveReaders` | enabled users with the role `Sopho Payment Archive` | the number the company decided |
 | `connector` | `interface` (3), `problems`, `connectors` (the installed ones) | `problems` 0 |

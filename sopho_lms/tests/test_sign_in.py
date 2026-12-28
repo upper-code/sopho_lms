@@ -10,6 +10,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import set_request
+from frappe.utils.password import set_encrypted_password
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from sopho_lms import commands, factory, install, ip_limits, lms_compat, sign_in
@@ -37,6 +38,7 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 		self.method = frappe.get_attr(frappe.override_whitelisted_method(sign_in.RESET_PASSWORD))
 		frappe.clear_messages()
 		self.addCleanup(frappe.clear_messages)
+		self.addCleanup(frappe.cache.delete_keys, sign_in._ADDRESS_KEY)
 
 	def ask(self, address: str) -> tuple[str, dict]:
 		"""The request: its messages, and the one job it queued."""
@@ -130,7 +132,6 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 			self.method(PERSON)
 		enqueue.assert_not_called()
 		_messages, job = self.ask(PERSON)
-		self.addCleanup(frappe.cache.delete_value, sign_in._ADDRESS_KEY + job["ticket"])
 		with patch.object(frappe.cache, "pipeline", side_effect=fault), self.assertRaises(RedisConnectionError):
 			sign_in.send_reset(job["ticket"], job["lang"])
 
@@ -154,7 +155,6 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 			self.method(PERSON)
 		(job,) = queued
 		self.addCleanup(job.delete)
-		self.addCleanup(frappe.cache.delete_value, sign_in._ADDRESS_KEY + job.kwargs["kwargs"]["ticket"])
 		job.refresh()
 		for text in (job.description, *privacy._stored_strings(job.data)):
 			self.assertNotIn(PERSON, text)
@@ -185,7 +185,7 @@ class TestPasswordReset(NoNetwork, IntegrationTestCase):
 				):
 					self.method(address)
 				key = sign_in._ADDRESS_KEY + enqueue.call_args.kwargs["ticket"]
-				self.assertFalse(frappe.cache.exists(key))
+				self.assertIsNone(frappe.cache.get(frappe.cache.make_key(key)))
 				(message,) = frappe.local.message_log
 				answers.append((str(refused.exception), message["message"], sorted(message)))
 				self.assertIsNone(refused.exception.__cause__)
@@ -308,9 +308,12 @@ class TestEmailLinkSignIn(NoNetwork, IntegrationTestCase):
 		)
 		login.name = frappe.scrub(login.provider_name)
 		login.db_insert()
-		self.assertTrue(sign_in._is_the_only_way_in(), "not configured: the sign-in page does not show it")
 		login.db_set({"client_id": "id", "client_secret": "*" * 6, "base_url": "https://login.example.com"})
+		self.assertTrue(sign_in._is_the_only_way_in(), "no secret is stored: the sign-in page does not show it")
+		set_encrypted_password("Social Login Key", login.name, "a secret", "client_secret")
 		self.assertFalse(sign_in._is_the_only_way_in())
+		self.write(1)
+		self.assertEqual(self.call({"on": False}), {"status": "applied", "on": False, "changed": True})
 		login.db_set("enable_social_login", 0)
 		frappe.db.set_single_value("LDAP Settings", "enabled", 1)
 		self.write(1)

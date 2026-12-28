@@ -7,13 +7,14 @@
   address. ip_limits builds its override of Frappe's method (RESET_PASSWORD) around accept_reset,
   with Frappe's rate limit, and Frappe's method runs in the job unchanged.
 - The sign-in by an e-mailed link (System Settings.login_with_email_link) is the company's choice: off
-  when this app is installed or updated for the first time (a patch), on by the operator when the
-  company asks (set_email_link). The setting itself holds the decision: it stays through every migrate
+  when this app is installed or updated for the first time (a patch) unless it is the only way in, on by
+  the operator when the company asks (set_email_link). The setting itself holds the decision: it stays through every migrate
   and goes with the site's database."""
 
 import frappe
 from frappe import _
 from frappe.utils import cint
+from frappe.utils.password import get_decrypted_password
 
 RESET_PASSWORD = "frappe.core.doctype.user.user.reset_password"
 # What the job is given is the key of the address in the site's cache, not the address: a job's
@@ -140,11 +141,17 @@ def _is_the_only_way_in() -> bool:
 	login, LDAP or the e-mailed link must be on. Of the social logins those that the sign-in page shows."""
 	return (
 		_is_set("System Settings", "disable_user_pass_login", for_update=True)
-		and not frappe.db.exists(
-			"Social Login Key",
-			{"enable_social_login": 1} | dict.fromkeys(("client_id", "client_secret", "base_url"), ("is", "set")),
-		)
 		and not _is_set("LDAP Settings", "enabled", for_update=True)
+		and not _a_social_login_is_shown()
+	)
+
+
+def _a_social_login_is_shown() -> bool:
+	"""As frappe/www/login.py decides it: on, with an id, an address and a secret that can be read."""
+	shown = {"enable_social_login": 1, "client_id": ("is", "set"), "base_url": ("is", "set")}
+	return any(
+		get_decrypted_password("Social Login Key", name, "client_secret", raise_exception=False)
+		for name in frappe.db.get_values("Social Login Key", shown, "name", pluck=True, for_update=True)
 	)
 
 
