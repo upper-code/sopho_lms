@@ -56,6 +56,16 @@ USED = {
 	# LMS's own cleaner of its demo content, and the batch it made (site_operations.clean_demo).
 	"clear_demo_data": ("lms.lms.api", "clear_demo_data"),
 	"demo_batch": ("lms.lms.telemetry", "demo_batch"),
+	# A profile, its badges and its certificates, and what LMS decides them by (profiles.py).
+	"get_profile_details": ("lms.lms.api", "get_profile_details"),
+	"get_badges": ("lms.lms.api", "get_badges"),
+	"get_user_certificates": ("lms.lms.api", "get_user_certificates"),
+	"get_meta_info": ("lms.lms.api", "get_meta_info"),
+	"resolve_user": ("lms.lms.utils", "resolve_user"),
+	"has_lms_role": ("lms.lms.utils", "has_lms_role"),
+	"LMS_ROLES": ("lms.lms.utils", "LMS_ROLES"),
+	# The SPA's page, for its meta tags without a person (profiles.keep_page_meta).
+	"spa_page_context": ("lms.www._lms", "get_context"),
 }
 
 # The whitelisted LMS endpoints sopho_lms overrides -> its override. Frappe finds an override
@@ -69,6 +79,10 @@ OVERRIDDEN = {
 	"update_lesson_index": "sopho_lms.overrides.update_lesson_index",
 	"create_programming_exercise_submission": "sopho_lms.egress.create_programming_exercise_submission",
 	"capture_user_persona": "sopho_lms.egress.capture_user_persona",
+	"get_profile_details": "sopho_lms.profiles.get_profile_details",
+	"get_badges": "sopho_lms.profiles.get_badges",
+	"get_user_certificates": "sopho_lms.profiles.get_user_certificates",
+	"get_meta_info": "sopho_lms.profiles.get_meta_info",
 }
 
 # LMS's methods limited per client IP whose limit an allow-listed network multiplies (ip_limits:
@@ -176,16 +190,27 @@ FRAPPE_INTERNALS = (
 )
 
 
-# LMS's doctypes and fields read with plain queries by the course's gradebook (gradebook.py), and
-# Frappe's Access Log its CSV export is audited in -> the fields read or written. check() reports a
-# missing one (reviewed against LMS 16.6 / version-16).
+# LMS's doctypes and fields read with plain queries by the course's gradebook (gradebook.py) and the
+# rule of the profiles (profiles.py), and Frappe's Access Log the gradebook's CSV export is audited in
+# -> the fields read or written. check() reports a missing one (reviewed against LMS 16.6 / version-16).
 FIELDS_READ = {
 	"LMS Enrollment": ("member", "course", "member_type", "progress"),
 	"LMS Batch Enrollment": ("member", "batch"),
-	"LMS Batch": ("title", "courses"),
-	"Batch Course": ("course",),
-	"LMS Certificate": ("member", "course"),
-	"LMS Course": ("title", "chapters"),
+	"LMS Batch": ("title", "courses", "published"),
+	"Batch Course": ("course", "evaluator"),
+	"LMS Certificate": (
+		"member", "member_name", "evaluator", "evaluator_name", "course", "published", "course_title", "batch_title",
+		"issue_date", "template",
+	),
+	# (profiles.PROFILE_FIELDS)
+	"User": (
+		"first_name", "last_name", "full_name", "username", "user_image", "bio", "headline", "language", "cover_image",
+		"open_to", "linkedin", "github", "twitter", "enabled", "user_type",
+	),
+	"LMS Course": ("title", "chapters", "published", "evaluator"),
+	"LMS Course Review": ("course",),
+	"Course Instructor": ("instructor",),
+	"Course Evaluator": ("evaluator",),
 	"Course Chapter": ("lessons", "course"),
 	# The text fields also for restore_ops.dangling_placement_links.
 	"Course Lesson": ("course", "chapter", "content", "body", "instructor_content", "instructor_notes"),
@@ -299,7 +324,7 @@ def _check_fields_read() -> list[str]:
 			continue
 		for field in fields:
 			if not meta.has_field(field):
-				problems.append(f"{doctype}.{field} is missing (the gradebook reads it)")
+				problems.append(f"{doctype}.{field} is missing (the gradebook or the profiles' rule reads it)")
 	for (parent, field), child in TABLES_READ.items():
 		try:
 			found = frappe.get_meta(parent).get_field(field)
@@ -518,18 +543,27 @@ def endpoint_aliases() -> dict[str, set[str]]:
 	"""
 	from sopho_lms.public_access import in_test_module
 
-	originals = {key: get(key) for key in OVERRIDDEN}
+	originals = {}
+	for key in OVERRIDDEN:
+		try:
+			originals[key] = get(key)
+		except Exception:  # Gone: check() names it, and goes on with the others.
+			continue
 	aliases = {key: {".".join(USED[key])} for key in OVERRIDDEN}
 	for (module, name), key in _static_aliases().items():
 		aliases[key].add(f"{module}.{name}")
-	for module_name, module in list(sys.modules.items()):
-		if module is None or not (module_name == "lms" or module_name.startswith("lms.")):
-			continue
-		for attribute, value in list(vars(module).items()):
-			for key, original in originals.items():
-				if value is original:
-					aliases[key].add(f"{module_name}.{attribute}")
+	for key, original in originals.items():
+		aliases[key] |= loaded_names(original, ("lms",))
 	return {key: {name for name in names if not in_test_module(name)} for key, names in aliases.items()}
+
+
+def loaded_names(function, apps) -> set[str]:
+	"""The dotted names that are the function itself in the apps' modules loaded so far."""
+	found = set()
+	for module_name, module in list(sys.modules.items()):
+		if module is not None and module_name.split(".")[0] in apps:
+			found |= {f"{module_name}.{attribute}" for attribute, value in list(vars(module).items()) if value is function}
+	return found
 
 
 def _static_aliases(sources: dict | None = None) -> dict[tuple[str, str], str]:

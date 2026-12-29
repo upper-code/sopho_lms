@@ -115,7 +115,7 @@ These and a build of the package are what CI runs (`.github/workflows/ci.yml`); 
 - Every test class has `NoNetwork` first among its bases (`tests/network.py`; `test_egress` checks it): a connection
   to anything but the bench's own services fails the test, also one the code would swallow. A subprocess is outside
   the guard.
-- Two tests of `test_public` need the bench's realtime server: `SOPHO_TEST_SOCKETIO=http://127.0.0.1:9000`. Without it
+- Three tests of `test_public` need the bench's realtime server: `SOPHO_TEST_SOCKETIO=http://127.0.0.1:9000`. Without it
   they are skipped, as is the script of the confirmation page on a bench without `node`.
 - After changing Python on a running bench, restart it.
 

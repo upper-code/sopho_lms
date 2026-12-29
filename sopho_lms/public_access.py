@@ -94,7 +94,8 @@ statistics method no longer closed; Discussion
 Reply's override or the realtime room check's gone, a publication into the realtime room every
 socket joins (WEBSITE_PUBLICATIONS) or a realtime event open to guests (REALTIME_GUEST_EVENTS)
 nobody reviewed; sign-up open, a test or developer site's config, an API Server Script for guests
-(site_problems).
+(site_problems). It also reports what the rules for a signed-in person lean on (profiles.check,
+framework_methods.check, document_names.check).
 
 What check() does not see (reviewed by hand on every update of Frappe, LMS or Payments -- docs/site-policy.md):
 a page's get_context (a www page, LMS's SPA page and the meta it renders for an app_path), a
@@ -1125,6 +1126,12 @@ def check() -> list[str]:
 	problems += _guest_method_problems()
 	problems += _realtime_problems()
 	problems += site_problems()
+	# What a signed-in person sees of the others.
+	from sopho_lms import document_names, framework_methods, profiles
+
+	problems += profiles.check()
+	problems += framework_methods.check()
+	problems += document_names.check()
 	return problems
 
 
@@ -1156,7 +1163,8 @@ def _realtime_problems() -> list[str]:
 	problems = []
 	ours = "sopho_lms.discussions.realtime_has_permission"
 	if frappe.override_whitelisted_method(discussions.FRAPPE_HAS_PERMISSION) != ours:
-		problems.append(f"public: {discussions.FRAPPE_HAS_PERMISSION} is not overridden -- a guest learns whether a document exists")
+		problems.append(f"public: {discussions.FRAPPE_HAS_PERMISSION} is not overridden -- a guest learns whether a document exists, anyone joins a doctype's room")
+	problems += discussions.check()
 	try:
 		controller = get_controller(discussions.DOCTYPE)
 		if not issubclass(controller, discussions.DiscussionReply) or any(

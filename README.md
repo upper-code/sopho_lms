@@ -28,6 +28,7 @@ opens it again.
 | The framework's MCP server is off and refused; LMS's OAuth client for the vendor's MCP gateway is removed | no switch | **yes: that client, its tokens and codes** |
 | The framework's AI assistant (Flow) is switched off, its methods refused, its jobs stopped | no switch | no |
 | Guests no longer see instructors, reviews, certificates and the job board | `sopho_lms_public_surfaces` | no |
+| Signed-in people who are not System Users call only the framework's methods that LMS's and the framework's own pages use; the desk's are refused to them ([details](docs/site-policy.md#methods-of-the-framework)) | `sopho_lms_framework_methods`, for single methods | no |
 | Guests no longer see profiles, site statistics and LMS's pages outside the storefront | no switch | no |
 | The sign-up pages lead to the sign-in, whatever the sign-up setting says ([limits](#known-limits)) | no switch | no |
 | The password-reset letter is sent by a background job; it needs a running worker ([details](docs/site-policy.md#the-sign-ins-letters)) | no switch | no |
@@ -106,6 +107,7 @@ Keys of the site's `site_config.json` unless noted. All are optional.
 | `sopho_lms_source_url` | an `https://` address | where the source of the running version is; set it when you changed the code |
 | `sopho_lms_payment_retention_years` | a number `1`–`6`, or `"none"`; default 6 | how long payments of erased people are kept; only in the site's own file |
 | `sopho_lms_cross_site_methods` | list of method names | methods another site may call through the browser |
+| `sopho_lms_framework_methods` | list of method names | more of the framework's methods for signed-in people who are not System Users, for a page of your own ([details](docs/site-policy.md#methods-of-the-framework)) |
 | `sopho_reissue` | `1`; default off | authors may reissue an exam |
 | `sopho_connector_launch_url` | URL template with `{placement}` | opens a placement. A connector writes this and the next three |
 | `sopho_connector_choose_material_url` | URL template with `{lesson}` | chooses material for a lesson |
@@ -124,6 +126,8 @@ Keys of the framework that this app reads:
 | `encryption_key` | reported when missing after a restore |
 | `allow_tests`, `developer_mode`, `monitor` | reported when on; `allow_tests` also opens this app's test methods |
 | `rq_results_ttl`, `rq_job_failure_ttl` | reported when longer than the framework's defaults |
+| `route` (Pilot's) | with `public_scheme` `https`, letters name the site over https. Pilot writes it only when a domain provider returned a route policy; a site without it, with a certificate that Pilot obtained itself, needs `host_name` ([details](docs/site-policy.md#addresses-in-letters)) |
+| `host_name`, `hostname` | the site's address where they are set, before `route` |
 | `chromium_path` (common config) | whether `chrome` may stay the PDF generator |
 | `pulse_api_key`, `pulse_force_enabled`, `fc_communication_secret`, `ai_keys`, `setup_wizard_exception_email`, `error_report_email`, `push_relay_server_url` | reported when set: each lets the site call out |
 | `pilot_endpoint`, `pilot_auth_token` | reported when set, not counted by `info()` |

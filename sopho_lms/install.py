@@ -80,6 +80,7 @@ def after_migrate():
 		privacy_requests,
 		reissue,
 		retention,
+		site_address,
 		source_page,
 	)
 
@@ -89,7 +90,7 @@ def after_migrate():
 	# The connector's site config keys are not asked here: its own migrate, which may run after this
 	# one, writes them (check_connectors, config); the readiness card asks.
 	problems = lms_compat.check() + connector.check_connectors(config=False) + cross_site.check() + ip_limits.check()
-	problems += source_page.check()
+	problems += source_page.check() + site_address.check()
 	# The switches of what Frappe would send out by itself (egress.py): Frappe's install and an
 	# update may turn them back on. Each step under a savepoint, as the owner policy's checks below:
 	# a failed query (Postgres) must not spoil the migrate's transaction, and a failed step is

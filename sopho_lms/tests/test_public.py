@@ -479,6 +479,34 @@ class TestGuestSurfaces(NoNetwork, IntegrationTestCase):
 		self.assertIn("sopho_probe", [event for event, _data in admin.events(wait_for="sopho_probe")])
 		self.assertNotIn("sopho_probe", [event for event, _data in guest.events(wait_for="sopho_probe", seconds=2)])
 
+	def test_a_doctype_s_room_is_joined_by_a_system_user_alone(self):
+		"""By a socket's doctype_subscribe (SOPHO_TEST_SOCKETIO): the events of a document saved reach a System
+		User's socket and not a learner's, who reads the doctype."""
+		url = os.environ.get("SOPHO_TEST_SOCKETIO")
+		if not url:
+			self.skipTest("SOPHO_TEST_SOCKETIO is not set: no socket.io server to connect to")
+		doctype = "LMS Enrollment"
+		self.assertTrue(frappe.has_permission(doctype, "read", user=self.learner))
+		sockets = []
+		for user in (self.learner, "Administrator"):
+			sid = make_session(user)
+			self.addCleanup(drop_session, sid)
+			sockets.append(GuestSocket(url, frappe.local.site, sid=sid))
+			self.addCleanup(sockets[-1].close)
+			sockets[-1].emit("doctype_subscribe", doctype)
+		learner, admin = sockets
+		tell = lambda: frappe.publish_realtime("list_update", {"doctype": doctype, "name": "x", "user": "x"})  # noqa: E731
+		deadline, got = time.monotonic() + 20, []
+		while time.monotonic() < deadline and "list_update" not in [event for event, _data in got]:
+			tell()
+			got = admin.events(wait_for="list_update", seconds=1)
+		self.assertIn("list_update", [event for event, _data in got])
+		time.sleep(2)
+		learner.events(wait_for="-", seconds=0)
+		tell()
+		self.assertIn("list_update", [event for event, _data in admin.events(wait_for="list_update")])
+		self.assertNotIn("list_update", [event for event, _data in learner.events(wait_for="list_update", seconds=2)])
+
 	def test_a_guest_learns_no_document_s_existence_from_the_realtime_check(self):
 		method = "/api/method/frappe.realtime.has_permission"
 		answers = [

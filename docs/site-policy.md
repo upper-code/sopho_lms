@@ -1,16 +1,22 @@
 # Site policy
 
-What this app decides for the whole site: who sees what without signing in, what other sites may make a browser do, how
-long logs stay, what the owner may set, and what leaves the site. Nothing of the framework or LMS is patched: it is done
-with hooks, permission hooks, overrides of single methods and settings, and two functions replaced in memory. The terms
-"operator", "company" and "owner" are defined in the [README](../README.md#documents).
+What this app decides for the whole site: who sees what without signing in, whose profile a signed-in person sees, which
+of the framework's methods they call, what other sites may make a browser do, how long logs stay, what the owner may
+set, and what leaves the site. Nothing of the framework or LMS is patched: it is done with hooks, permission hooks,
+overrides of single methods and settings, and two functions replaced in memory. The terms "operator", "company" and
+"owner" are defined in the [README](../README.md#documents).
 
 - [What a guest sees](#what-a-guest-sees)
+- [Who sees whose profile](#who-sees-whose-profile)
+- [Methods of the framework](#methods-of-the-framework)
+- [Documents by filters](#documents-by-filters)
+- [Realtime rooms](#realtime-rooms)
 - [Services a visitor's browser loads](#services-a-visitors-browser-loads)
 - [Logs and deleted documents](#logs-and-deleted-documents)
 - [Requests from other sites](#requests-from-other-sites)
 - [Rate limits and shared networks](#rate-limits-and-shared-networks)
 - [The sign-in's letters](#the-sign-ins-letters)
+- [Addresses in letters](#addresses-in-letters)
 - [What the owner may set](#what-the-owner-may-set)
 - [Uploads](#uploads)
 - [Closed features: Flow, MCP, trial feedback](#closed-features)
@@ -75,7 +81,7 @@ Limits:
   `translations/<language>.csv`. The framework has no language `ka` of its own: create the Language document for
   Georgian.
 - The empty discussion events still tell a socket when, and how often, somebody writes.
-- A signed-in person can tell by the framework's REST API whether a document exists.
+- A signed-in person can tell by the framework's REST API whether a document of a given name exists.
 
 ### What the check sees
 
@@ -102,7 +108,131 @@ Review these by hand at every update of the framework, LMS or Payments:
 - a guest method made by code the reading does not follow;
 - a Node socket under another name than `socket`, `io`, `realtime` or `nsp`; a Python socket's emit without a room; a
   Node publication next to a regular expression that confuses the removal of comments;
-- what a signed-in person learns.
+- what a signed-in person learns, beyond [the profiles](#who-sees-whose-profile) and
+  [the methods](#methods-of-the-framework).
+
+## Who sees whose profile
+
+Code: `sopho_lms/profiles.py`. A signed-in person sees the profiles that LMS's own pages lead them to.
+
+| Who | Whose profile |
+|---|---|
+| everybody, also without a role of LMS | their own |
+| System Manager, Administrator, Moderator, Course Creator, Batch Evaluator | everyone's |
+| any other signed-in person | an instructor or evaluator of a course or batch that is published, or that they are enrolled in or teach (for a batch, also evaluate); the author of a review of such a course; a person with a published certificate whose account is enabled |
+| a guest | nobody's ([above](#what-a-guest-sees)) |
+
+Any other profile is answered like a user name that nobody has:
+
+| Way | Answer |
+|---|---|
+| `lms.lms.api.get_profile_details` | "User … not found", status 404 |
+| the page `/<lms path>/user/<name>`, also by `app_path` | LMS's page with the site's own title, image and description, without meta tags kept for that address (Website Route Meta) |
+| `lms.lms.api.get_badges`, `lms.lms.api.get_user_certificates` | an empty list |
+| `lms.lms.api.get_meta_info` for the address `user/<name>` | an empty list, as for an address without tags |
+
+- One function decides (`may_see_profile`), with a few short queries for each request. A row left behind by a deleted
+  course or batch counts for nothing.
+- A person without a role of LMS sees the profiles of the table too, but no badges: LMS shows those to its roles only.
+- **Certificates by the generic methods and REST** (`frappe.client`, `/api/resource`, `/api/v2/document`, lists of the
+  desk): a certificate is read by its learner, by the staff of the second row and by whom the staff shared it with
+  (DocShare). LMS shares it with its learner; when it is given to another learner, this app ends the share of the one
+  before. A person without a role of LMS sees on the certificates tab their own certificates, and the published ones of a
+  profile they see; the reader's User Permissions limit the certificates of another person's profile. The certificates
+  on a profile, the list of certified participants, the page of a published certificate and its print stay as LMS has them; the framework's
+  standard print format shows other people the names of the learner and the evaluator, not their accounts.
+- A role of the company's own that has read permission on LMS Certificate, without one of the staff's roles in the
+  second row, sees only its holder's own certificates in lists and forms. Give such a person a staff role.
+- The framework's lookups of users (the viewers of a form, the recipients of a mail, the mentions in a text) are methods
+  of its desk: [below](#methods-of-the-framework).
+
+`profiles.check()`, a part of `public_access.check()`, reports a hook that is gone and a change of
+LMS's page; `lms_compat.check()` reports a changed method of LMS or a new name of one.
+
+## Methods of the framework
+
+Code: `sopho_lms/framework_methods.py`. The framework's methods (`frappe.*`) serve its desk. A signed-in person who is
+no System User works on LMS's pages: a learner, and also a Moderator, Course Creator or Batch Evaluator, because LMS's
+roles have no desk access.
+
+| Who | Which methods of the framework |
+|---|---|
+| a System User (a role with desk access, such as System Manager; Administrator) | as the framework has them |
+| any other signed-in person, also by an API key or a token | those of the list `METHODS`, and those open to guests |
+| a guest | those open to guests ([above](#what-a-guest-sees)) |
+
+- **The list** gives the reason for each method: LMS's pages (documents and lists, links, notifications, invitations),
+  the framework's own website pages (web forms, discussions, the consent of an app) and
+  API clients. The REST API (`/api/resource`, `/api/v2/document`) and a document's own methods (`run_doc_method`) stay as the framework has them.
+- **Any other method** is refused with one answer, 403 "This is not available on this site.", before an argument is
+  read. The name, the route (`/api/method`, `/api/v1`, `/api/v2`, `cmd`) and a method that runs another one do not
+  matter. The queries of a link field are a list of their own (`QUERIES`).
+- **A User Type of the site's own** (neither Website User nor System User): the framework shows such a person its desk,
+  but here they count as a person without desk access, and the desk's pages do not work for them. A person who works in
+  the desk is to be a System User.
+- **An app that signs people in with an auth hook of its own** has to stand before `sopho_lms` in the list Installed
+  Applications: these hooks run in the order shown there (at first the order of installation; a System Manager may change
+  it), and the rules of this section and the next need to know who has signed in. The framework's own API keys and OAuth
+  tokens are read before the auth hooks.
+- **Not concerned:** the methods of apps (LMS, Payments, a connector, the company's app), an API Server Script of the site,
+  and what a page or an app calls in Python.
+- **API clients:** the REST API and the methods of `frappe.client` on the list (`get`, `get_list`, `insert`, `set_value`,
+  `delete` and others) go on. The rest of it is for System Users, such as `get_single_value`, and `insert_many`,
+  `bulk_update`, `submit` and `cancel`, which the framework's Python client offers: check what an integration calls before
+  you update.
+- **LMS's import page:** a Moderator downloads a template. The import itself needs rights on the doctype Data Import,
+  which the framework gives System Managers. A company that gives them to others adds the page's methods too (below).
+
+**A page of the company's own** that needs another method of the framework: write a method in the company's app, which
+checks who asks and calls the framework in Python. Or add the framework's method for the whole site, after reading what
+it answers to a person without rights:
+
+```json
+"sopho_lms_framework_methods": ["frappe.desk.form.utils.add_comment"]
+```
+
+The site config key is a list of the methods' own dotted names; it adds to the list and takes nothing away. It does not
+open a method as the query of a link field, nor a [closed feature](#closed-features), nor what LMS itself refuses when
+its own site config key `block_endpoints` is set. A method that LMS's pages need goes
+into `METHODS`, with its reason.
+
+`framework_methods.check()`, a part of `public_access.check()`, reports a hook that is gone, a listed method the
+framework no longer has, a method LMS's pages name that is not listed, and an entry of the site config that names no
+method. It reads names written out in LMS's sources, and does not tell a query of a link field from a call. A name
+put together from parts, and what the components of `frappe-ui` and the framework's `ui` folder call, is for the tests:
+they read LMS's built pages too.
+
+## Documents by filters
+
+Code: `sopho_lms/document_names.py`. For signed-in people who are not System Users; a System User gets the framework's
+own answers.
+
+- `frappe.client.get` with filters and no name answers with the first document the filters match **among those the
+  framework lists for the person**. When there is none, or that one may not be opened after all, the answer is the
+  framework's for a document that is not there. A child row needs its
+  `parent` doctype in the request, as in `frappe.client.get_list`. A call by name and a single doctype are as in the
+  framework.
+- A document is named by its name. An object or a list in its place is refused with 403 in a request to the methods of
+  the framework they may call, to the REST API and to a page of the site, such as `/printview`: in the request's
+  arguments, in a document the request holds (for a page: in its argument `doc`) and in that document's rows. A document nested too deep to be read is refused too. What a person
+  writes into a field is not read, whatever the field is called; arguments made for filters are not concerned.
+
+`document_names.check()`, a part of `public_access.check()`, reports an override or hook that is gone, a changed or
+renamed `frappe.client.get` and a changed `frappe.get_list` or reading of a REST request.
+
+## Realtime rooms
+
+Code: `sopho_lms/discussions.py`. The realtime server asks the site before a socket joins a room.
+
+| Room | Who joins |
+|---|---|
+| of one document | who may read the document; no guest |
+| of a whole doctype | System Users. Its events name the account that saved a document |
+
+LMS's pages join neither. An app whose pages refresh a list by `doctype_subscribe` does so for System Users only.
+`discussions.check()`, a part of `public_access.check()`, reports a realtime server whose source no longer holds the
+question for a doctype's room. That the server acts on the answer is for the tests that need one
+([development.md](development.md#tests)).
 
 ## Services a visitor's browser loads
 
@@ -242,7 +372,7 @@ framework's own method runs in the job, and the framework's limit per IP address
   the usual message.
 - The letter's addresses name the site, never the request's `Host`. When the request came over https
   (`X-Forwarded-Proto`, without it the request's own scheme) and the site configures neither `host_name` nor `hostname`,
-  they are https ones.
+  they are https ones, also on a site without the `route` of [Addresses in letters](#addresses-in-letters).
 - When the Redis cache does not answer, the framework's limit, which asks it first, fails the request: the page shows the
   framework's general error (status 500).
 - When the queue takes no job (its Redis is down, too many jobs are waiting), the person reads that the letter cannot be
@@ -268,6 +398,51 @@ of it. The owner cannot switch it: System Settings are a System Manager's.
 Where the link is the only way in (the password sign-in is off, and neither a configured social login nor LDAP is on),
 the installation and the update print that it stays on, and later migrates do not try again. The function refuses there too
 (`onlyWayIn`): switch the link off once there is another way in.
+
+## Addresses in letters
+
+Code: `sopho_lms/site_address.py`.
+
+The framework builds a letter's addresses with `get_url`. A background job has no request to take the scheme from, so
+without more they would begin with `http://`. The bench manager Pilot writes the site's public scheme into
+`site_config.json` when a domain provider returned a route policy for the site:
+
+```json
+"route": {"public_scheme": "https", "origin_scheme": "http"}
+```
+
+A site whose certificate Pilot obtained itself, with no such policy, has `ssl` there and no `route`; nothing here reads
+`ssl`, so such a site needs `host_name` (with a port where the framework would add one, see below).
+
+When `public_scheme` is exactly `https`, `get_url` names the site over https wherever it uses the site's own name: in
+every job, scheduled or queued, in a request's links that name the site and not the request's host (the way back of
+the e-mailed sign-in link, a new user's first link), in the letter to a person whose password has expired, and in the
+operator's command `sopho-lms`. The unsubscribe link and the read tracker, which are added while a letter is sent, are
+covered too, and so is everything else a job builds with `get_url`: a PDF loads its styles and images from the https
+address, which the bench must reach ([requirements](operations.md#requirements-to-the-host-and-its-operator)).
+
+- A configured `host_name` or `hostname` comes first, as in the framework.
+- Only the scheme of the site's own name is decided, and never by the request's `Host`.
+- Without a `route`, or with any other value, nothing changes: a local bench keeps its http addresses.
+- A request on another domain of the site still gets the addresses of that domain, with the scheme the framework reads
+  from `X-Forwarded-Proto`.
+- The setting lives in the configuration of one request or job (`ssl_certificate`, which `get_url` looks at).
+  `site_config.json` is not written.
+- What is already written stays: a letter queued before keeps the addresses in its text, and so does a template that
+  names an `http://` address.
+- The framework adds `http_port`, or without it `webserver_port` in developer mode, to an address it builds that names no
+  port, an https one and one from a configured `host_name` or `hostname` too (`https://<site>:80/…`), unless
+  `restart_supervisor_on_update` or `restart_systemd_on_update` is set. Where that port does not answer TLS, as on a site
+  that a proxy serves, remove `http_port` and developer mode from the configuration (`site_config.json` and the bench's
+  `common_site_config.json`), or set `host_name` with the port, `https://<site>:443`.
+- The framework reads an attachment stored under an absolute address of the site from the disk only when it begins with
+  what `get_url` gives: in jobs that is now `https://<site>/…` and no longer `http://<site>/…`. Uploads are stored as
+  `/files/…` or `/private/files/…` and are not concerned. Take the scheme and the host off the address of such a
+  `File` row and leave its path as it is.
+- A letter prepared in `bench console`, by `bench execute` or by another command of the bench keeps the framework's
+  address: the hooks of requests and jobs do not run there. Set `host_name` for them.
+
+`site_address.check()` runs after every migrate and reports a hook that is gone.
 
 ## What the owner may set
 

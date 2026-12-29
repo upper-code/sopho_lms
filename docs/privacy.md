@@ -55,6 +55,11 @@ installed.
 A restriction stops the person, not LMS's processing of their rows: mails LMS has scheduled (a reminder of a batch, a
 live class or a payment) still go out, and completion marks already queued still run. An erasure ends both.
 
+Nor does it hide the person from others. Whoever LMS shows as an instructor, an evaluator or the author of a review is
+still shown, and so is [their profile](site-policy.md#who-sees-whose-profile); a published certificate still opens and
+names its learner, though LMS's list of certified participants leaves them out. To hide them, take the person off the
+course or batch, delete the review, unpublish the certificate.
+
 ## Functions
 
 Arguments are the keys of the command's JSON object. A subject may be written in any spelling of its uuid. Every

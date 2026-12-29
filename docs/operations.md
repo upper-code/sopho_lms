@@ -299,6 +299,10 @@ While the site is closed, and before its scheduler and workers start:
 2. New code, `bench --site <site> migrate`, restart of all processes. Read the report.
 3. `after_update` with your list of stopped jobs. `patchesPending` must be 0. Compare `info` with the card from before.
 
+**Back to the version before:** `bench --site <site> clear-cache` on every site right after the code is replaced and the
+processes are restarted. The framework keeps the list of hooks in its cache: while it names an auth hook that the older
+version does not have, every request that reaches the sign-in check fails.
+
 After an update of the app that you changed yourself, set [the source address](#the-source-page).
 
 ## Uninstalling
@@ -370,8 +374,8 @@ bench's `true`. Leave `rq_results_ttl` and `rq_job_failure_ttl` at the framework
 Recorder after use.
 
 **Outgoing calls of the host.** An allow-list needs the mail server, the connector's peers, and what the owner turns on
-(Zoom, Google, Unsplash). The bench must also reach **its own sites by their public names**, or the logo and styles of a
-print fail. [All known calls](site-policy.md#outgoing-calls).
+(Zoom, Google, Unsplash). The bench must also reach **its own sites by their public names**, over https where that is
+the [public scheme](site-policy.md#addresses-in-letters), or the logo and styles of a print fail. [All known calls](site-policy.md#outgoing-calls).
 
 **Printing.** `wkhtmltopdf` works and has fonts for your languages. `chrome` stays the PDF generator only on a bench
 that has Chromium; `PlutoPrint` becomes `wkhtmltopdf`, because it loads Google Fonts.

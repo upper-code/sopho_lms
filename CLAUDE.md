@@ -32,7 +32,11 @@ Paths in `sopho_lms/`.
 | `privacy.py`, `privacy_requests.py`, `retention.py` | subjects, restriction, erasure, exports; a person's request; terms of logs |
 | `erased_files.py` | erased files still to be deleted from the disk |
 | `public_access.py`, `discussions.py`, `cross_site.py`, `ip_limits.py`, `owner_policy.py` | guests; the realtime server; requests from other sites; rate limits; what the owner may set |
+| `profiles.py` | whose profile a signed-in person sees; certificates by the generic methods |
+| `framework_methods.py` | which methods of the framework people without desk access call |
+| `document_names.py` | a document asked for by filters: `frappe.client.get`; an object in the place of a name |
 | `sign_in.py` | the password-reset letter in a background job; the switch of the sign-in by an e-mailed link |
+| `site_address.py` | the site's name over https in letters, by the public scheme in the site's configuration |
 | `egress.py`, `closed_features.py` | outgoing calls; Flow, MCP and trial feedback closed |
 | `branding.py`, `source_page.py`, `page_style.py`, `www/sopho/`, `templates/`, `public/`, `translations/` | names; the source page; the look and the pages; texts |
 | `commands.py`, `factory.py`, `site_operations.py` | the operator's command; `info()` and `privacy.v1`; `siteOps.v1` |
@@ -63,8 +67,8 @@ Paths in `sopho_lms/`.
   `PROFILES`, and the pinned digest in `TestProfileDefinition` is never updated. Reports carry no personal data. No
   user ids of external systems are stored.
 - **Reviewed lists** ([site-policy.md](docs/site-policy.md)): a new guest method, realtime publication or event, SPA
-  route, sidebar row, outgoing call, log doctype or unsanitized field fails a `check()` until its list says why it is
-  there. A method that shows people to guests gets a guest view.
+  route, method of the framework that LMS's pages name, sidebar row, outgoing call, log doctype or unsanitized field
+  fails a `check()` until its list says why it is there. A method that shows people to guests gets a guest view.
 - **The owner policy:** a change of what it limits raises `POLICY_VERSION`.
 - **Names that others rely on** stay: the command `sopho-lms` with its alias `sopho-factory`, the functions of
   `factory.py` and `site_operations.py`, the keys of `info()`, `privacy.v1`, `siteOps.v1`, `ownerPolicy.v1`,

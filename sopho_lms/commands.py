@@ -143,12 +143,16 @@ def _run(site: str, function: str, arguments: dict) -> tuple[dict, int]:
 	"""The call on a connection of its own: (answer, exit code)."""
 	import frappe
 
+	from sopho_lms import site_address
+
 	# stdout carries the answer alone: what Frappe and the functions print on the way (a queued
 	# index rebuild, a migrate note) goes to stderr.
 	with contextlib.redirect_stdout(sys.stderr):
 		try:
 			frappe.init(site)
 			frappe.connect()
+			# As before a request or a job: no hook runs for a command, and a save may send a letter.
+			site_address.use_https()
 			answer, code = call(function, arguments)
 		except Exception as error:
 			answer, code = _fault(function, error), 1

@@ -36,7 +36,7 @@ VERSION_LINE = re.compile(r"version (0|[1-9][0-9]*)")
 # names of savepoints, flags, caches and locals. A name that is not here may be another app's.
 OWN_NAMES = frozenset("""
 	sopho_lms sopho_lms_choose_material_url sopho_lms_connector_interface sopho_lms_cross_site_methods
-	sopho_lms_cross_site_paths sopho_lms_launch_url sopho_lms_lesson_move sopho_lms_payment_retention_years sopho_lms_public_surfaces
+	sopho_lms_cross_site_paths sopho_lms_framework_methods sopho_lms_launch_url sopho_lms_lesson_move sopho_lms_payment_retention_years sopho_lms_public_surfaces
 	sopho_lms_reissue_url sopho_lms_source_url
 	sopho_connector_choose_material_url sopho_connector_cross_site_paths sopho_connector_launch_url
 	sopho_connector_reissue_url sopho_reissue

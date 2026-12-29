@@ -38,6 +38,10 @@ doc_events = {
 	},
 	"LMS Certificate": {
 		"before_validate": "sopho_lms.certificate.guard_certificate",
+		# Printed for another person: names, not accounts (profiles.py).
+		"before_print": "sopho_lms.profiles.print_names",
+		# Given to another learner: no longer shared with the one before (profiles.py).
+		"on_update": "sopho_lms.profiles.keep_one_member_s_share",
 	},
 	"Course Lesson": {
 		"validate": [
@@ -121,8 +125,12 @@ doc_events = {
 # LMS's IP lookup (ip-api.com) is replaced in memory before every request and job, and a request
 # in Crowdin's pseudo-language is answered in the site's language (egress.py). First: the refusals
 # after it answer with a page, which would load Crowdin's script in that language.
+#
+# On a site whose public scheme is https (Pilot's `route` in site_config.json), addresses built without a
+# request's host are https ones: in a request, a job and a sign-in (site_address.py).
 before_request = [
 	"sopho_lms.egress.before_request",
+	"sopho_lms.site_address.use_https",
 	"sopho_lms.owner_policy.refuse_sid_in_query",
 	"sopho_lms.cross_site.refuse_cross_site_requests",
 	# Flow, the framework's MCP server, LMS's return to the MCP gateway and the trial feedback to the
@@ -130,7 +138,7 @@ before_request = [
 	"sopho_lms.closed_features.refuse_closed_methods",
 	"sopho_lms.page_style.skip_page_cache",
 ]
-before_job = ["sopho_lms.egress.before_job"]
+before_job = ["sopho_lms.egress.before_job", "sopho_lms.site_address.use_https"]
 # Every page rendered from a template -- an error page answered before the hooks above ran (Frappe's
 # rate limit) too -- is out of Crowdin's pseudo-language (egress.py).
 # The app's pages under /sopho/ (and Frappe's error pages answered there) get the app's stylesheet
@@ -144,6 +152,8 @@ update_website_context = [
 	"sopho_lms.public_access.add_sign_in_script",
 	"sopho_lms.branding.add_footer",
 	"sopho_lms.source_page.add_footer_link",
+	# LMS's page of a profile the viewer does not see has the meta tags of a username nobody has (profiles.py).
+	"sopho_lms.profiles.keep_page_meta",
 ]
 # A request's PDF generator and print font are a System Manager's only (egress.py): an auth hook,
 # which Frappe runs once the request's user is known -- an API key's or a token's too.
@@ -152,14 +162,24 @@ update_website_context = [
 # (a profile, a certificate, an SPA page outside the storefront: public_access.py) -- an auth hook
 # too: after the cross-site refusals and after Frappe's API key and token sign-in (a request with a
 # user's key is that user's, not a guest's).
-auth_hooks = ["sopho_lms.egress.keep_pdf_requests_local", "sopho_lms.public_access.guard_guest_requests"]
+#
+# A person without desk access calls the framework's methods that LMS's pages and its own website pages use, no
+# other (framework_methods.py), and names a document by its name (document_names.py).
+auth_hooks = [
+	"sopho_lms.egress.keep_pdf_requests_local",
+	"sopho_lms.public_access.guard_guest_requests",
+	"sopho_lms.framework_methods.guard_framework_methods",
+	"sopho_lms.document_names.guard_structured_names",
+]
 after_request = [
 	"sopho_lms.owner_policy.drop_session_id_cookies",
 	"sopho_lms.cross_site.drop_refused_cookies",
 ]
 # The sign-in: no sign-in from another site; an allow-listed network (a school's NAT) gets its
-# multiple of Frappe's lockout per IP (ip_limits.py).
+# multiple of Frappe's lockout per IP (ip_limits.py). Frappe signs in before the before_request hooks run,
+# and may send a letter there: the password has expired (site_address.py).
 before_login = [
+	"sopho_lms.site_address.use_https",
 	"sopho_lms.cross_site.refuse_cross_site_login",
 	"sopho_lms.ip_limits.before_login",
 ]
@@ -194,12 +214,15 @@ from sopho_lms.retention import RETENTION as _RETENTION  # noqa: E402
 
 default_log_clearing_doctypes = dict(_RETENTION)
 
-# A placement is managed by the authors of its course, not by every Course Creator.
+# A placement is managed by the authors of its course, not by every Course Creator. A certificate is read by
+# its learner and the staff (profiles.py), beside LMS's own hooks: Frappe asks both.
 has_permission = {
 	"Sopho Placement": "sopho_lms.placements.placement_has_permission",
+	"LMS Certificate": "sopho_lms.profiles.certificate_has_permission",
 }
 permission_query_conditions = {
 	"Sopho Placement": "sopho_lms.placements.placement_query_conditions",
+	"LMS Certificate": "sopho_lms.profiles.certificate_query_conditions",
 }
 # Flow's doctypes are refused to everyone the framework asks the hooks for, and no save switches Flow
 # on (closed_features.py).
@@ -238,13 +261,24 @@ override_whitelisted_methods.update(
 		"lms.lms.api.capture_user_persona": "sopho_lms.egress.capture_user_persona",
 	}
 )
+# A profile, its badges, its certificates and its address's meta tags: for whom LMS's pages link to it (profiles.py).
+override_whitelisted_methods.update(
+	{
+		"lms.lms.api.get_profile_details": "sopho_lms.profiles.get_profile_details",
+		"lms.lms.api.get_badges": "sopho_lms.profiles.get_badges",
+		"lms.lms.api.get_user_certificates": "sopho_lms.profiles.get_user_certificates",
+		"lms.lms.api.get_meta_info": "sopho_lms.profiles.get_meta_info",
+	}
+)
+# A document by filters: the first of those the framework lists for the person (document_names.py).
+override_whitelisted_methods["frappe.client.get"] = "sopho_lms.document_names.get"
 # The confirmation link of Frappe's self-service deletion (a request made before this app): the
 # page of a request to the company instead (privacy_requests.py).
 override_whitelisted_methods[
 	"frappe.website.doctype.personal_data_deletion_request.personal_data_deletion_request.confirm_deletion"
 ] = "sopho_lms.privacy_requests.confirm_deletion"
 # The realtime server's permission check before a socket joins a room: a guest is refused alike for
-# a document that exists and one that does not (discussions.py).
+# a document that exists and one that does not, a doctype's room is a System User's (discussions.py).
 override_whitelisted_methods["frappe.realtime.has_permission"] = "sopho_lms.discussions.realtime_has_permission"
 # LMS's and Frappe's methods limited per client IP, with the limit multiplied for an allow-listed
 # network (a school behind one NAT): ip_limits.py builds each from the original
