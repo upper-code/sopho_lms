@@ -16,13 +16,6 @@ depend on this platform. The existing progress row participates in export and er
 An older player reads the same status and content without migration. Rolling back restores
 its write rules including clearing content on first completion.
 
-Upstream reproduction on MariaDB REPEATABLE READ with a synthetic enrolled student and an
-empty lesson progress table: take a plain read in request B, save partial state in A,
-start completion in B before A commits, then commit A. B waits on enrollment but its plain
-exists query misses the row and its duplicate insert is swallowed. Reverse the requests
-to lose the save. Separately, please retain suspend data on pass and allow later saves on
-completed lessons without advancing enrollment again.
-
 - [Design](#design)
 - [How a lesson is completed](#how-a-lesson-is-completed)
 - [Pages and texts](#pages-and-texts)

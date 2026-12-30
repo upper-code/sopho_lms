@@ -7,8 +7,7 @@ behaviour. The connector interface, the erase profiles and the capabilities of t
 ## [Unreleased]
 
 - Restrict script origins, event attributes, framing, base URLs and objects on /lms and /sopho HTML.
-  Frappe bootstrap and page scripts still require inline execution. Move page scripts to static assets
-  and verify template-specific hashes or server-issued nonces before removing unsafe-inline.
+  Frappe bootstrap and page scripts still require inline execution.
   Frappe file responses enforce sandboxing and active documents download as attachments.
   Static files served directly by a proxy require equivalent headers there.
 
