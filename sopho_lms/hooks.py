@@ -130,6 +130,7 @@ doc_events = {
 # request's host are https ones: in a request, a job and a sign-in (site_address.py).
 before_request = [
 	"sopho_lms.egress.before_request",
+	"sopho_lms.security_log.install_filter",
 	"sopho_lms.site_address.use_https",
 	"sopho_lms.owner_policy.refuse_sid_in_query",
 	"sopho_lms.cross_site.refuse_cross_site_requests",

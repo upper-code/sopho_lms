@@ -6,6 +6,8 @@ behaviour. The connector interface, the erase profiles and the capabilities of t
 
 ## [Unreleased]
 
+- The LMS security log masks SCORM play tokens on access denial.
+
 - SCORM completion retains suspend data. A package can update it after completion on reopening.
 
 - An erased person's files are recorded until they are deleted from the disk. A run that was killed or could not delete

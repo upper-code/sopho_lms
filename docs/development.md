@@ -2,6 +2,10 @@
 
 ## SCORM packages
 
+Before each request, `security_log.install_filter` adds a filter to the site's `lms.security`
+logger. LMS passes the denied path as a warning argument in `lms/page_renderers.py`.
+The logger masks the play token before either the bench or the site handler formats the record.
+
 The player stops saving after passing in the same tab. Reopen to resume and save again.
 Only the first referenced lesson in a SCORM chapter can save package state. Other lessons
 still use their own completion requirements. Replacing the ZIP on the same lesson retains
