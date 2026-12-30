@@ -4,6 +4,7 @@ For whoever changes a write path. MariaDB runs these transactions under REPEATAB
 READ COMMITTED). "Shared" and "exclusive" are the locks of `lock in share mode` and `for update`.
 
 - [Rules](#rules)
+- [SCORM requests](#scorm-requests)
 - [Results and completion](#results-and-completion)
 - [Placements](#placements)
 - [Lessons, chapters and courses](#lessons-chapters-and-courses)

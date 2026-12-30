@@ -1,5 +1,12 @@
 # Development
 
+- [SCORM packages](#scorm-packages)
+- [Design](#design)
+- [How a lesson is completed](#how-a-lesson-is-completed)
+- [Pages and texts](#pages-and-texts)
+- [Tests](#tests)
+- [Updating the framework and LMS](#updating-the-framework-and-lms)
+
 ## SCORM packages
 
 Before each request, `security_log.install_filter` adds a filter to the site's `lms.security`
@@ -15,12 +22,6 @@ SCORM 1.2 specifies 4,096 characters and SCORM 2004 fourth edition 64,000. Large
 depend on this platform. The existing progress row participates in export and erasure.
 An older player reads the same status and content without migration. Rolling back restores
 its write rules including clearing content on first completion.
-
-- [Design](#design)
-- [How a lesson is completed](#how-a-lesson-is-completed)
-- [Pages and texts](#pages-and-texts)
-- [Tests](#tests)
-- [Updating the framework and LMS](#updating-the-framework-and-lms)
 
 ## Design
 

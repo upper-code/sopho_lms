@@ -6,6 +6,7 @@ set, and what leaves the site. Nothing of the framework or LMS is patched: it is
 overrides of single methods and settings, and two functions replaced in memory. The terms "operator", "company" and
 "owner" are defined in the [README](../README.md#documents).
 
+- [Browser response policy](#browser-response-policy)
 - [What a guest sees](#what-a-guest-sees)
 - [Who sees whose profile](#who-sees-whose-profile)
 - [Methods of the framework](#methods-of-the-framework)
@@ -24,10 +25,27 @@ overrides of single methods and settings, and two functions replaced in memory. 
 
 ## Browser response policy
 
-The after_request hook adds nosniff to Frappe responses. HTML under /lms and /sopho limits scripts,
-base URLs and frame ancestors to the same origin, disables objects and blocks inline event attributes
-in browsers supporting script-src-attr. Existing policies apply alongside this policy. SCORM package
-responses use their own sandbox.
+Code: `sopho_lms/response_policy.py`. The after_request hook adds nosniff to Frappe responses. HTML under
+/lms and /sopho limits base URLs and frame ancestors to the same origin, disables objects and blocks inline event
+attributes in browsers supporting script-src-attr. Scripts come from the site itself and from the hosts below, no
+others. Existing policies apply alongside this policy. SCORM package responses use their own sandbox.
+
+| Script source | Where | For |
+|---|---|---|
+| `https://www.youtube.com` | /lms | the player of a YouTube video in a lesson: `iframe_api` and the script it adds from the same host |
+| `https://player.vimeo.com` | /lms | the player of a Vimeo video in a lesson: `api/player.js` |
+| the origin of `livecode_url` (LMS Settings) | /lms | `static/livecode.js` of the site's code runner, for programming exercises |
+
+- LMS is one page for all its routes, so every /lms page names them, not only lessons. The pages under /sopho load
+  nothing from other hosts and name none.
+- `livecode_url` counts only as an `https` address with a plain host name (an international one in its `xn--` form)
+  and, if needed, a port. While it is empty, the script of the vendor's runner, which LMS would load instead, is
+  blocked.
+- The policy limits scripts, not frames, images or requests: a course's preview and the videos of other hosts are frames
+  and need no entry. What the browser contacts is under
+  [Services a visitor's browser loads](#services-a-visitors-browser-loads).
+- A new version of LMS or of its player may load a script from another host. Look for it before an update; the browser's
+  console names what the policy blocked.
 
 Frappe bootstrap and page script blocks still need unsafe-inline. This permits any inline script block,
 including one introduced through markup. Browsers without script-src-attr also allow inline handlers.
@@ -37,8 +55,9 @@ nonces for the remaining blocks before removing unsafe-inline.
 ### Acceptance through the proxy
 
 Check the final HTTPS response for /sopho/source and a signed-in /lms page. Require 200, text/html,
-X-Content-Type-Options: nosniff and all five directives above. Verify navigation and page actions
-with the deployed templates and check that the proxy preserves every enforced CSP header.
+X-Content-Type-Options: nosniff and the directives script-src, script-src-attr, base-uri, object-src and
+frame-ancestors. Verify navigation and page actions with the deployed templates, play a lesson's YouTube and Vimeo
+video, and check that the proxy preserves every enforced CSP header.
 
 For both /files/ and /private/files/, check a public sample and an authorized private sample through
 the normal delivery routes, including direct static delivery and internal redirects. Configure the
@@ -261,13 +280,16 @@ question for a doctype's room. That the server acts on the answer is for the tes
 ## Services a visitor's browser loads
 
 LMS's pages make the browser load from other hosts, which then see the visitor's IP address and may set cookies. This
-app does not block them: the videos are the lessons' content. **Name them in the site's privacy notice** as recipients
-of the address, possibly in another country.
+app lets them through: the videos are the lessons' content. Only scripts are limited to
+[named hosts](#browser-response-policy). **Name the hosts in the site's privacy notice** as recipients of the address,
+possibly in another country.
 
 | Host | For |
 |---|---|
 | `cdn.plyr.io` | the video player's icons and blank video |
-| YouTube (`www.youtube-nocookie.com` for lesson videos, `www.youtube.com` for a course's preview) and Vimeo | embedded videos |
+| YouTube: `www.youtube-nocookie.com` for the video of a lesson, `www.youtube.com` for its player's scripts and for a course's preview, `i.ytimg.com` for the poster | embedded videos |
+| Vimeo: `player.vimeo.com` for the video of a lesson and its player's script | embedded videos |
+| the host of `livecode_url` | the script that runs programming exercises, and the runs |
 | `noembed.com` | the title of a YouTube video, asked by the player |
 | `cdn.jsdelivr.net` | the style of code blocks; only if LMS's code sets a theme, which it does not now |
 
@@ -546,7 +568,7 @@ is the operator's decision.
 |---|---|---|
 | ip-api.com, over plain HTTP, with the visitor's address | every sign-up, and every price shown to somebody without a country | LMS's `get_country_code` is replaced in memory (`egress.no_country_code`). LMS then shows no dollar price and no Indian tax, and a new user has no country |
 | falcon.frappe.io, with a learner's code | a programming exercise, while `livecode_url` is empty | the submission is refused until a runner is set |
-| falcon.frappe.io, from the browser | the page of a programming exercise, while `livecode_url` is empty; its Run button too | **not reachable for an app.** Set a runner of your own, or do not use programming exercises |
+| falcon.frappe.io, from the browser | the page of a programming exercise, while `livecode_url` is empty; its Run button too | the [response policy](#browser-response-policy) blocks the runner's script, and the exercise says that it cannot run. Set a runner of your own, or do not use programming exercises |
 | school.frappe.io, with the answers of the first setup | LMS's setup page | the answers stay on the site |
 | api.github.com, releases of all apps | weekly | `disable_system_update_notification` is set |
 | the vendor's telemetry (Pulse) | with `pulse_api_key` | `enable_telemetry` is 0; the key is reported |

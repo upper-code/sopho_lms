@@ -7,6 +7,9 @@ behaviour. The connector interface, the erase profiles and the capabilities of t
 ## [Unreleased]
 
 - Restrict script origins, event attributes, framing, base URLs and objects on /lms and /sopho HTML.
+  /lms also loads scripts from `https://www.youtube.com` and `https://player.vimeo.com`, which its video player needs,
+  and from the site's own code runner. `livecode_url` empty: the script of the vendor's runner is blocked
+  ([site-policy.md](docs/site-policy.md#browser-response-policy)).
   Frappe bootstrap and page scripts still require inline execution.
   Frappe file responses enforce sandboxing and active documents download as attachments.
   Static files served directly by a proxy require equivalent headers there.

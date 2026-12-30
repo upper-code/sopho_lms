@@ -15,6 +15,8 @@ from sopho_lms import cross_site, ip_limits
 from sopho_lms.tests.network import NoNetwork
 
 PROBE = f"{__name__}.probe"
+# Whole hosts over https, written out: a wildcard or a scheme alone here is a wider policy.
+VIDEO_SCRIPTS = ("https://www.youtube.com", "https://player.vimeo.com")
 # The test client's address, as Frappe reads it (the first X-Forwarded-For element).
 CLIENT_IP = "192.0.2.10"
 
@@ -114,11 +116,12 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 			return response
 
 		client = Client(application)
-		for path in ("/lms", "/sopho/course"):
-			headers = client.get(path + "?type=text/html").headers
-			policies = headers.getlist("Content-Security-Policy")
-			self.assertEqual(policies[0], "default-src 'none'")
-			self.assert_page_policy(policies[1])
+		with patch("sopho_lms.response_policy.runner_scripts", return_value=[]):
+			for path, scripts in (("/lms", VIDEO_SCRIPTS), ("/lms/courses/a/learn/1-1", VIDEO_SCRIPTS), ("/sopho/course", ())):
+				headers = client.get(path + "?type=text/html").headers
+				policies = headers.getlist("Content-Security-Policy")
+				self.assertEqual(policies[0], "default-src 'none'")
+				self.assert_page_policy(policies[1], scripts)
 		for prefix in ("/files/", "/private/files/"):
 			response = client.get(prefix + "sample", query_string={"type": "image/svg+xml"})
 			self.assertEqual(response.mimetype, "image/svg+xml")
@@ -127,11 +130,45 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 			self.assertIn("sandbox", headers.getlist("Content-Security-Policy")[1])
 			self.assertNotIn("Content-Disposition", client.get(prefix + "sample", query_string={"type": "image/png"}).headers)
 
-	def assert_page_policy(self, policy):
+	def test_only_a_well_formed_code_runner_is_a_script_source(self):
+		from sopho_lms.response_policy import runner_scripts
+
+		for url, scripts in (
+			("https://runner.example", ["https://runner.example"]),
+			("https://Runner.example:8443/path?x=1", ["https://runner.example:8443"]),
+			(" https://runner.example/ ", ["https://runner.example"]),
+			(None, []),
+			("", []),
+			("http://runner.example", []),
+			("//runner.example", []),
+			("https:", []),
+			("https://", []),
+			("https://*.example", []),
+			("https://*", []),
+			("https://user@runner.example", []),
+			("https://runner.example;object-src", []),
+			("https://runner.example, x", []),
+			("https://runner.example 'unsafe-eval'", []),
+			("https://[::1", []),
+		):
+			with self.subTest(url=url), patch("frappe.get_cached_value", return_value=url):
+				self.assertEqual(runner_scripts(), scripts)
+		with patch("frappe.get_cached_value", side_effect=frappe.db.OperationalError):
+			self.assertEqual(runner_scripts(), [])
+
+	def test_the_sites_code_runner_is_a_script_source_of_lms(self):
+		# Read as LMS reads it: a new address holds from the next page on.
+		for url, scripts in (("https://runner.example/x", ["https://runner.example"]), ("", [])):
+			frappe.db.set_single_value("LMS Settings", "livecode_url", url)
+			from sopho_lms.response_policy import runner_scripts
+
+			self.assertEqual(runner_scripts(), scripts)
+
+	def assert_page_policy(self, policy, scripts=()):
 		self.assertEqual(
 			set(policy.split("; ")),
 			{
-				"script-src 'self' 'unsafe-inline'",
+				" ".join(["script-src 'self' 'unsafe-inline'", *scripts]),
 				"script-src-attr 'none'",
 				"base-uri 'self'",
 				"object-src 'none'",
@@ -146,6 +183,12 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 		self.assertTrue(headers["Content-Type"].startswith("text/html"))
 		self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
 		self.assert_page_policy(headers.getlist("Content-Security-Policy")[-1])
+		with patch("sopho_lms.response_policy.runner_scripts", return_value=["https://runner.example"]):
+			answer = call("GET", "/lms", "same-origin", headers={**NAVIGATION, "Accept": "text/html"})
+		self.assertEqual(answer["status"], 200)
+		self.assert_page_policy(
+			answer["headers"].getlist("Content-Security-Policy")[-1], [*VIDEO_SCRIPTS, "https://runner.example"]
+		)
 
 	def test_a_method_is_called_only_from_the_sites_own_pages_or_without_the_header(self):
 		for site in ("cross-site", "same-site", "Cross-Site"):
