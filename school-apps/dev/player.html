@@ -1,0 +1,95 @@
+<!-- SPDX-FileCopyrightText: 2026 Egor Surov
+SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice player</title>
+<style>
+body{font:16px/2 system-ui;margin:1rem}
+button,input{font:inherit}
+iframe{display:block;width:100%;height:65vh;border:none}
+pre{overflow:auto;max-height:10em}
+</style>
+<button id="openLesson">Reopen</button>
+<button id="clearLesson">Clear and reopen</button>
+<label>Network delay (ms) <input id="delay" type="number" min="0" value="100" style="width:6em"></label>
+<label><input type="checkbox" id="dropSave">Lose next save</label>
+<label><input type="checkbox" id="dropPass">Lose next pass</label>
+<label><input type="checkbox" id="slow">Delay next save by 4 extra seconds</label>
+<pre aria-live="polite"></pre>
+<iframe title="Activity" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock allow-presentation"></iframe>
+<script>
+const frame = document.querySelector("iframe");
+const log = document.querySelector("pre");
+const storage = "practice:PACKAGE_ID";
+const key = "cmi.suspend_data";
+const status = "cmi.core.lesson_status";
+const read = () => JSON.parse(localStorage.getItem(storage) || "{}");
+let stopped, timer, serial = 0, generation = 0;
+function report(line) {
+  log.textContent = performance.now().toFixed() + " ms  " + line + "\n" + log.textContent;
+}
+function request(field, value) {
+  const id = ++serial;
+  const loss = field === key ? dropSave : dropPass;
+  const extra = field === key && slow.checked;
+  if (extra) slow.checked = false;
+  report("#" + id + " sending " + field);
+  if (loss.checked) {
+    loss.checked = false;
+    return report("#" + id + " lost");
+  }
+  const epoch = generation;
+  setTimeout(() => {
+    if (generation !== epoch) return;
+    localStorage.setItem(storage, JSON.stringify({ ...read(), [field]: value }));
+    report("#" + id + " arrived " + value.slice(0, 160));
+  }, Number(delay.value) + (extra ? 4000 : 0));
+}
+onmessage = event => {
+  const data = event.data;
+  if (event.source !== frame.contentWindow || event.origin !== "null" ||
+      data?.source !== "lms-scorm" || stopped || typeof data.value !== "string") return;
+  if (data.key === status && data.value === "passed") {
+    clearTimeout(timer);
+    stopped = true;
+    request(status, data.value);
+  } else if (data.key === key && [...data.value].length <= 64000) {
+    report("bridge " + data.value.slice(0, 160));
+    clearTimeout(timer);
+    timer = setTimeout(() => request(key, data.value), 300);
+  }
+};
+async function reopen() {
+  clearTimeout(timer);
+  stopped = false;
+  const values = read();
+  report("Opening " + JSON.stringify(values).slice(0, 200));
+  const html = await (await fetch("/lesson/LAUNCH")).text();
+  frame.srcdoc = html.replace(/<head\b[^>]*>/i, tag => tag + '<base href="/lesson/LAUNCH">' +
+    '<script>(' + bridge + ')(' + JSON.stringify(values).replaceAll("<", "\\u003c") + ')<\/script>');
+}
+function bridge(values) {
+  window.API = {
+    LMSInitialize: () => "true",
+    LMSGetValue: field => values[field] ?? "",
+    LMSSetValue(field, value) {
+      values[field] = String(value);
+      top.postMessage({ source: "lms-scorm", key: field, value: values[field] }, "*");
+      return "true";
+    },
+    LMSCommit: () => "true",
+    LMSFinish: () => "true",
+    LMSGetLastError: () => "0",
+    LMSGetErrorString: () => "",
+    LMSGetDiagnostic: () => "",
+  };
+}
+openLesson.onclick = reopen;
+clearLesson.onclick = () => {
+  generation++;
+  localStorage.removeItem(storage);
+  reopen();
+};
+reopen();
+</script>
