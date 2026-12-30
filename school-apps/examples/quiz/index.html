@@ -1,0 +1,39 @@
+<!-- SPDX-FileCopyrightText: 2026 Egor Surov
+SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading the coast</title>
+<style>
+body{margin:0;background:#f6f3eb;color:#123d42;font:1rem/1.5 system-ui}
+main{max-width:32rem;margin:auto;padding:5vw}
+header{font-weight:bold;letter-spacing:.14em;font-size:.8rem}
+h1,h2{font:normal 2rem/1.12 Georgia,serif;margin:.6em 0}
+section{background:#12494e;color:white;padding:1.25rem;border-radius:1rem;margin:1rem 0}
+small{color:#ace7cd}
+button{font:inherit;font-weight:600;background:#ffcf86;color:#14383a;border:0;padding:.8rem;border-radius:.7rem;width:100%;margin:.25rem 0}
+button:focus-visible,h2:focus-visible{outline:3px solid #bc4120;outline-offset:2px}
+h2:focus-visible{outline-color:white}
+button:disabled{opacity:.65}
+#choices button{background:white;border:1px solid #759899;text-align:left}
+#choices [aria-pressed=true]{background:#c4ebda;border:2px solid #12494e}
+</style>
+</head>
+<body>
+<main>
+<header>FIELD NOTES · THE SEA</header>
+<h1>Reading the coast</h1>
+<div hidden id="lesson">
+<section><small id="count"></small><h2 tabindex="-1"></h2><div id="detail"></div></section>
+<div id="choices"></div>
+<button id="submit" hidden>Send result</button>
+</div>
+<p role="status">Opening practice and checking for pending results. Please wait…</p>
+<button id="again" hidden>Try again</button>
+</main>
+<script src="scorm.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

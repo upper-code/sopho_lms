@@ -1,0 +1,16 @@
+<!-- SPDX-FileCopyrightText: 2026 Egor Surov
+SPDX-License-Identifier: AGPL-3.0-or-later -->
+<manifest identifier="coast-quiz" version="1" xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2" xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">
+  <metadata><schema>ADL SCORM</schema><schemaversion>1.2</schemaversion></metadata>
+  <organizations default="org"><organization identifier="org">
+    <title>Reading the coast</title>
+    <item identifier="item" identifierref="res"><title>Reading the coast</title></item>
+  </organization></organizations>
+  <resources>
+    <resource identifier="res" type="webcontent" adlcp:scormtype="sco" href="index.html">
+      <file href="index.html"/>
+      <file href="app.js"/>
+      <file href="scorm.js"/>
+    </resource>
+  </resources>
+</manifest>
