@@ -157,8 +157,9 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 				self.assertEqual(runner_scripts(), scripts)
 		with patch("frappe.get_cached_value", side_effect=frappe.db.OperationalError):
 			self.assertEqual(runner_scripts(), [])
-			with patch("frappe.logger", side_effect=OSError):
+			with patch("frappe.logger", side_effect=OSError) as logger:
 				self.assertEqual(runner_scripts(), [])
+			logger.assert_called_once_with("sopho_lms")
 
 	def test_the_sites_code_runner_is_a_script_source_of_lms(self):
 		# Read as LMS reads it: a new address holds from the next page on.

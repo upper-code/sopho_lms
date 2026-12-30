@@ -39,8 +39,8 @@ others. Existing policies apply alongside this policy. SCORM package responses u
 - LMS is one page for all its routes, so every /lms page names them, not only lessons. The pages under /sopho load
   nothing from other hosts and name none.
 - `livecode_url` counts only as an `https` address with a plain host name (an international one in its `xn--` form)
-  and, if needed, a port. While it is empty, the script of the vendor's runner, which LMS would load instead, is
-  blocked.
+  and, if needed, a port. Write the name without a dot at its end: Firefox does not match one. While the setting is
+  empty, the script of the vendor's runner, which LMS would load instead, is blocked.
 - The policy limits scripts, not frames, images or requests: a course's preview and the videos of other hosts are frames
   and need no entry. What the browser contacts is under
   [Services a visitor's browser loads](#services-a-visitors-browser-loads).
@@ -498,7 +498,7 @@ limits them on every save, whichever way it comes; a System Manager is exempt.
 
 | Field | Rule |
 |---|---|
-| LMS Settings, `livecode_url` | only a System Manager, and only `https`. The server posts learners' code there, and every learner's page loads a script from it |
+| LMS Settings, `livecode_url` | only a System Manager, and only `https`. The server posts learners' code there, and the page of a programming exercise loads a script from it |
 | LMS Settings, `show_usd_equivalent` | only a System Manager may turn it on: it asks an outside service for exchange rates |
 | LMS Settings, `disable_signup` | only a System Manager may turn it off, that is, open sign-up |
 | LMS Badge | about the learner's own LMS activity and given to that learner. Conditions compare fields with plain values, without calls or arithmetic. Checked in the normalised form the framework runs. Switching off and renaming are always allowed |

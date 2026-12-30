@@ -142,8 +142,9 @@ Both have no stable interface for apps, so each new version is reviewed.
 
 1. Read what changed upstream. Look by hand at what the checks do not see: for
    [guests](site-policy.md#what-the-check-does-not-see), for [outgoing calls](site-policy.md#the-check), for new
-   doctypes of the framework or Payments that hold [personal data](privacy.md#checks), and for new
-   [relays](site-policy.md#closed-features).
+   doctypes of the framework or Payments that hold [personal data](privacy.md#checks), for new
+   [relays](site-policy.md#closed-features), and for scripts that LMS's pages load from
+   [other hosts](site-policy.md#browser-response-policy).
 2. Run the tests on a disposable site of the new versions, and those of your connector.
 3. Read the report of the migrate. A new guest method, call site, log, field or route is reported until a list in the
    code says what it is and why.
