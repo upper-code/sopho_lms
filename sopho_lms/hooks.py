@@ -173,6 +173,7 @@ auth_hooks = [
 	"sopho_lms.document_names.guard_structured_names",
 ]
 after_request = [
+	"sopho_lms.response_policy.protect",
 	"sopho_lms.owner_policy.drop_session_id_cookies",
 	"sopho_lms.cross_site.drop_refused_cookies",
 ]

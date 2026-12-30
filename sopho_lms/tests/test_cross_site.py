@@ -100,6 +100,53 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 		frappe.cache.hdel("login_failed_time", CLIENT_IP)
 		super().tearDown()
 
+	def test_response_policy_preserves_existing_limits(self):
+		from werkzeug.test import Client
+		from werkzeug.wrappers import Request, Response
+
+		from sopho_lms.response_policy import protect
+
+		@Request.application
+		def application(request):
+			response = Response("sample", mimetype=request.args["type"])
+			response.headers["Content-Security-Policy"] = "default-src 'none'"
+			protect(response, request)
+			return response
+
+		client = Client(application)
+		for path in ("/lms", "/sopho/course"):
+			headers = client.get(path + "?type=text/html").headers
+			policies = headers.getlist("Content-Security-Policy")
+			self.assertEqual(policies[0], "default-src 'none'")
+			self.assert_page_policy(policies[1])
+		for prefix in ("/files/", "/private/files/"):
+			response = client.get(prefix + "sample", query_string={"type": "image/svg+xml"})
+			self.assertEqual(response.mimetype, "image/svg+xml")
+			headers = response.headers
+			self.assertTrue(headers["Content-Disposition"].startswith("attachment"))
+			self.assertIn("sandbox", headers.getlist("Content-Security-Policy")[1])
+			self.assertNotIn("Content-Disposition", client.get(prefix + "sample", query_string={"type": "image/png"}).headers)
+
+	def assert_page_policy(self, policy):
+		self.assertEqual(
+			set(policy.split("; ")),
+			{
+				"script-src 'self' 'unsafe-inline'",
+				"script-src-attr 'none'",
+				"base-uri 'self'",
+				"object-src 'none'",
+				"frame-ancestors 'self'",
+			},
+		)
+
+	def test_page_headers(self):
+		answer = call("GET", "/sopho/source", "same-origin", headers={**NAVIGATION, "Accept": "text/html"})
+		self.assertEqual(answer["status"], 200)
+		headers = answer["headers"]
+		self.assertTrue(headers["Content-Type"].startswith("text/html"))
+		self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+		self.assert_page_policy(headers.getlist("Content-Security-Policy")[-1])
+
 	def test_a_method_is_called_only_from_the_sites_own_pages_or_without_the_header(self):
 		for site in ("cross-site", "same-site", "Cross-Site"):
 			answer = call("GET", f"/api/method/{PROBE}", site)

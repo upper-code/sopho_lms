@@ -22,6 +22,30 @@ overrides of single methods and settings, and two functions replaced in memory. 
 - [Closed features: Flow, MCP, trial feedback](#closed-features)
 - [Outgoing calls](#outgoing-calls)
 
+## Browser response policy
+
+The after_request hook adds nosniff to Frappe responses. HTML under /lms and /sopho limits scripts,
+base URLs and frame ancestors to the same origin, disables objects and blocks inline event attributes
+in browsers supporting script-src-attr. Existing policies apply alongside this policy. SCORM package
+responses use their own sandbox.
+
+Frappe bootstrap and page script blocks still need unsafe-inline. This permits any inline script block,
+including one introduced through markup. Browsers without script-src-attr also allow inline handlers.
+The policy excludes unsafe-eval. Move scripts into static assets or verify hashes or per-response
+nonces for the remaining blocks before removing unsafe-inline.
+
+### Acceptance through the proxy
+
+Check the final HTTPS response for /sopho/source and a signed-in /lms page. Require 200, text/html,
+X-Content-Type-Options: nosniff and all five directives above. Verify navigation and page actions
+with the deployed templates and check that the proxy preserves every enforced CSP header.
+
+For both /files/ and /private/files/, check a public sample and an authorized private sample through
+the normal delivery routes, including direct static delivery and internal redirects. Configure the
+proxy to preserve or supply nosniff and Content-Security-Policy: sandbox; default-src 'none'; base-uri 'none'
+on the final file response. Verify HTML, XHTML, SVG and XML download as attachments and ordinary PNG
+images still display. The hook covers only responses that pass through Frappe.
+
 ## What a guest sees
 
 Code: `sopho_lms/public_access.py`, `sopho_lms/discussions.py`. The course and batch storefront stays open; people do
