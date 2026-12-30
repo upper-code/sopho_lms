@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import re
+from contextlib import suppress
 from urllib.parse import quote, urlsplit
 
 import frappe
@@ -11,7 +12,7 @@ import frappe
 # player.vimeo.com/api/player.js. An embedded frame (a course's preview, other video hosts) needs no entry.
 VIDEO_SCRIPTS = ("https://www.youtube.com", "https://player.vimeo.com")
 # What may stand in the policy: a name and a port, no wildcard and nothing that ends the directive.
-_ORIGIN = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?")
+_ORIGIN = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.?(:[0-9]{1,5})?")
 
 
 def protect(response=None, request=None):
@@ -48,8 +49,10 @@ def runner_scripts() -> list[str]:
 		url = frappe.get_cached_value("LMS Settings", None, "livecode_url")
 		parts = urlsplit((url or "").strip())
 	except Exception:
-		# The hooks after this one take cookies off the answer: they run whatever happens here.
-		frappe.logger().warning("The code runner's address could not be read", exc_info=True)
+		# The hooks after this one take cookies off the answer: they run whatever happens here, a log that cannot
+		# be written included.
+		with suppress(Exception):
+			frappe.logger("sopho_lms").warning("The code runner's address could not be read", exc_info=True)
 		return []
 	host = parts.netloc.lower()
 	return [f"https://{host}"] if parts.scheme == "https" and _ORIGIN.fullmatch(host) else []
