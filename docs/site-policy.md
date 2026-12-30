@@ -39,8 +39,9 @@ others. Existing policies apply alongside this policy. SCORM package responses u
 - LMS is one page for all its routes, so every /lms page names them, not only lessons. The pages under /sopho load
   nothing from other hosts and name none.
 - `livecode_url` counts only as an `https` address with a plain host name (an international one in its `xn--` form)
-  and, if needed, a port. Write the name without a dot at its end: Firefox does not match one. While the setting is
-  empty, the script of the vendor's runner, which LMS would load instead, is blocked.
+  and, if needed, a port. A name with an underscore or an IPv6 address is left out of the policy, and a name with a
+  dot at its end does not work in Firefox: the exercises cannot run then, unless the runner has the site's own address.
+  While the setting is empty, the script of the vendor's runner, which LMS would load instead, is blocked.
 - The policy limits scripts, not frames, images or requests: a course's preview and the videos of other hosts are frames
   and need no entry. What the browser contacts is under
   [Services a visitor's browser loads](#services-a-visitors-browser-loads).

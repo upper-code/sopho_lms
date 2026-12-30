@@ -116,12 +116,17 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 			return response
 
 		client = Client(application)
-		with patch("sopho_lms.response_policy.runner_scripts", return_value=[]):
-			for path, scripts in (("/lms", VIDEO_SCRIPTS), ("/lms/courses/a/learn/1-1", VIDEO_SCRIPTS), ("/sopho/course", ())):
+		runner = "https://runner.example"
+		lms = [*VIDEO_SCRIPTS, runner]
+		with patch("sopho_lms.response_policy.runner_scripts", return_value=[runner]):
+			for path, scripts in (("/lms", lms), ("/lms/courses/a/learn/1-1", lms), ("/sopho/course", ())):
 				headers = client.get(path + "?type=text/html").headers
 				policies = headers.getlist("Content-Security-Policy")
 				self.assertEqual(policies[0], "default-src 'none'")
 				self.assert_page_policy(policies[1], scripts)
+			for path, mimetype in (("/", "text/html"), ("/lmsx", "text/html"), ("/lms", "application/json")):
+				headers = client.get(path, query_string={"type": mimetype}).headers
+				self.assertEqual(headers.getlist("Content-Security-Policy"), ["default-src 'none'"], path)
 		for prefix in ("/files/", "/private/files/"):
 			response = client.get(prefix + "sample", query_string={"type": "image/svg+xml"})
 			self.assertEqual(response.mimetype, "image/svg+xml")
@@ -162,11 +167,13 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 			logger.assert_called_once_with("sopho_lms")
 
 	def test_the_sites_code_runner_is_a_script_source_of_lms(self):
+		from sopho_lms.response_policy import runner_scripts
+
+		before = frappe.db.get_single_value("LMS Settings", "livecode_url")
+		self.addCleanup(frappe.db.set_single_value, "LMS Settings", "livecode_url", before)
 		# Read as LMS reads it: a new address holds from the next page on.
 		for url, scripts in (("https://runner.example/x", ["https://runner.example"]), ("", [])):
 			frappe.db.set_single_value("LMS Settings", "livecode_url", url)
-			from sopho_lms.response_policy import runner_scripts
-
 			self.assertEqual(runner_scripts(), scripts)
 
 	def assert_page_policy(self, policy, scripts=()):
