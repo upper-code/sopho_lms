@@ -7,18 +7,17 @@ outline's lesson move, under every name Frappe would reach the original by
 
 They answer a lesson still waiting for its Sopho result the way LMS answers one waiting for a
 quiz -- no error, no row, the course progress unchanged -- so the page behaves as it already
-does, and the enrolment's current_lesson is not moved on. Any other call goes to LMS as is.
+does, and the enrolment's current_lesson is not moved on. SCORM player lessons serialize progress in scorm.py.
 The paths stay under /api/method/lms.*, which LMS's block_endpoints check lets learners reach.
 
-A lesson without a placement depends on nothing here but sopho_lms's own tables: if an LMS
-internal the overrides use goes missing, only lessons with a Sopho placement fail.
+Other lessons in the same chapter still follow the ordinary placement gate.
 """
 
 import frappe
 from frappe import _
 
-from sopho_lms import lms_compat
-from sopho_lms.gate import has_sopho_requirement, is_scorm_lesson, lesson_gate_open
+from sopho_lms import lms_compat, scorm
+from sopho_lms.gate import has_sopho_requirement, lesson_gate_open
 
 
 @frappe.whitelist(methods=["POST"])
@@ -26,12 +25,10 @@ def save_progress(lesson: str, course: str | None = None, scorm_details: dict = 
 	if not isinstance(lesson, str) or not isinstance(course, str | None):
 		frappe.throw(_("Lesson and course must be strings."))
 
-	sopho = has_sopho_requirement(lesson)
-	if scorm_details and not _is_scorm_lesson(lesson, sopho):
-		# LMS would mark any lesson Complete from scorm_details, skipping its quiz and
-		# assignment rules (course_lesson._save_progress, the SCORM branches).
-		frappe.throw(_("This lesson is not a SCORM package."), frappe.PermissionError)
+	if scorm_details or scorm.candidate(lesson):
+		return scorm.save(lesson, course, scorm_details)
 
+	sopho = has_sopho_requirement(lesson)
 	if sopho and not lesson_gate_open(lesson, frappe.session.user):
 		lesson_course = lms_compat.get("get_lesson_course")(lesson)
 		if lesson_course and (not course or course == lesson_course):
@@ -52,6 +49,8 @@ def mark_lesson_progress(course: str, chapter_number: int, lesson_number: int):
 		# internally, and the progress row it would write still meets the gate (completion.py).
 		frappe.log_error(title="sopho_lms: mark_lesson_progress could not resolve the lesson")
 		lesson = None
+	if lesson and scorm.candidate(lesson):
+		return scorm.mark(course, chapter_number, lesson_number)
 	if lesson and has_sopho_requirement(lesson) and not lesson_gate_open(lesson, frappe.session.user):
 		return False
 	return lms_compat.get("mark_lesson_progress")(
@@ -99,15 +98,3 @@ def declined_progress(course: str):
 	if not frappe.db.exists("LMS Enrollment", {"course": course, "member": frappe.session.user}):
 		return 0
 	return lms_compat.get("get_course_progress")(course)
-
-
-def _is_scorm_lesson(lesson: str, sopho: bool) -> bool:
-	try:
-		return is_scorm_lesson(lesson)
-	except Exception:
-		if sopho:
-			raise
-		# The SCORM check closes an upstream hole for every lesson; if LMS's schema moved, a
-		# lesson without Sopho goes on as upstream LMS would treat it.
-		frappe.log_error(title="sopho_lms: SCORM check of a lesson failed")
-		return True

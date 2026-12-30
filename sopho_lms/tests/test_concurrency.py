@@ -16,13 +16,20 @@ import threading
 from unittest.mock import patch
 
 import frappe
+from frappe.realtime import clear_realtime_log
 from frappe.tests import IntegrationTestCase
 
-from sopho_lms import connector, erased_files, privacy
+from sopho_lms import connector, erased_files, overrides, privacy
 from sopho_lms.tests.network import NoNetwork
 
 TIMEOUT = 60
 HOLD_SECONDS = 1.5
+
+
+def _discard_after_commit():
+	# Dropping the flush callback also leaves its pending events on this connection.
+	frappe.db.after_commit.reset()
+	clear_realtime_log()
 
 
 def sent(given, timestamp):
@@ -38,7 +45,7 @@ def sent(given, timestamp):
 class Race(NoNetwork, IntegrationTestCase):
 	"""race(): two record_result calls on their own connections. No tests of its own."""
 
-	def race(self, first, second, placements=None) -> tuple[dict, dict]:
+	def race(self, first, second, placements=None, operation=None) -> tuple[dict, dict]:
 		"""`first` takes the member's lock and holds it, uncommitted, while `second` -- whose
 		snapshot was taken before -- waits for it. Returns both answers. placements: the
 		placement of each (default self.placement for both)."""
@@ -60,7 +67,10 @@ class Race(NoNetwork, IntegrationTestCase):
 					if label == "second":
 						first_holds_lock.wait(timeout=TIMEOUT)
 					placement = first_placement if label == "first" else second_placement
-					answers[label] = connector.record_result(placement, self.member, score, source="Test")
+					if operation:
+						answers[label] = operation(score)
+					else:
+						answers[label] = connector.record_result(placement, self.member, score, source="Test")
 					if label == "first":
 						first_holds_lock.set()
 						threading.Event().wait(HOLD_SECONDS)
@@ -181,7 +191,7 @@ class TestConcurrentScoresOfOneLesson(Race):
 		frappe.db.delete("Sopho Placement", {"name": ("in", self.placements)})
 		frappe.db.delete("LMS Course Progress", {"member": self.member})
 		frappe.db.delete("LMS Enrollment", {"member": self.member})
-		frappe.db.delete("Lesson Reference", {"parent": self.chapter})
+		frappe.db.delete("Lesson Reference", {"parent": ("in", (self.chapter, self.chapter2))})
 		frappe.db.delete("Chapter Reference", {"parent": self.course})
 		frappe.db.delete("Course Lesson", {"name": ("in", (self.lesson, self.lesson2))})
 		frappe.db.delete("Course Chapter", {"name": ("in", (self.chapter, self.chapter2))})
@@ -195,6 +205,229 @@ class TestConcurrentScoresOfOneLesson(Race):
 			frappe.db.delete("User", {"name": user})
 		frappe.db.commit()  # nosemgrep
 		super().tearDown()
+
+	def _package(self):
+		from lms.lms.test_helpers import BaseTestUtils as lms
+
+		frappe.db.delete("Sopho Placement", {"name": ("in", self.placements)})
+		lms._create_chapter_reference(self.course, self.chapter2, idx=2)
+		frappe.db.set_value("Course Chapter", self.chapter2, "course", self.course)
+		frappe.db.set_value("Course Lesson", self.lesson2, "course", self.course)
+		lms._create_lesson_reference(self.chapter2, self.lesson2)
+		frappe.db.set_value("Course Chapter", self.chapter, "is_scorm_package", 1)
+		frappe.db.commit()  # nosemgrep
+
+	def _player(self, details):
+		frappe.set_user(self.member)
+		return overrides.save_progress(self.lesson, self.course, details)
+
+	def test_scorm_http(self):
+		import json
+
+		from frappe.sessions import hash_sid
+
+		from sopho_lms import lms_compat
+		from sopho_lms.tests.test_cross_site import call, drop_session, make_session
+
+		self._package()
+		sid = make_session(self.member)
+		self.addCleanup(drop_session, sid)
+		token = frappe.cache.hget("session", hash_sid(sid)).csrf_token
+
+		def post(endpoint, **args):
+			method = ".".join(lms_compat.USED[endpoint])
+			answer = call(
+				"POST", f"/api/method/{method}", "same-origin", sid=sid,
+				data=json.dumps({"course": self.course, **args}),
+				headers={"Content-Type": "application/json", "X-Frappe-CSRF-Token": token},
+			)
+			self.assertEqual(answer["status"], 200, answer["body"][:300])
+			return json.loads(answer["body"])["message"]
+
+		self.assertTrue(post("mark_lesson_progress", chapter_number=1, lesson_number=1))
+		self.assertEqual(post("save_progress", lesson=self.lesson, scorm_details={"scorm_content": "http"}), 50)
+		frappe.db.rollback()
+		self.assertEqual(frappe.db.get_value("LMS Course Progress", {"lesson": self.lesson}, "scorm_content"), "http")
+		frappe.db.delete("LMS Course Progress", {"member": self.member})
+		frappe.db.commit()  # nosemgrep
+		self.assertEqual(post("save_progress", lesson=self.lesson), 50)
+		frappe.db.rollback()
+		self.assertEqual(frappe.db.get_value("LMS Course Progress", {"lesson": self.lesson}, "status"), "Complete")
+
+	def test_scorm_package_replacement(self):
+		from pathlib import Path
+		from tempfile import TemporaryDirectory
+
+		from sopho_lms import lms_compat
+		from sopho_lms.tests.test_cross_site import call
+
+		self._package()
+		self._player({"scorm_content": "resume-after-replacement"})
+		frappe.db.commit()  # nosemgrep
+		self._player({"is_complete": True})
+		frappe.db.commit()  # nosemgrep
+		root = Path(frappe.get_site_path("private", "scorm", self.course))
+		root.mkdir(parents=True, exist_ok=True)
+		for version in ("original", "replacement"):
+			with TemporaryDirectory(dir=root) as folder:
+				base = f"/scorm/{self.course}/{Path(folder).name}"
+				frappe.db.set_value("Course Chapter", self.chapter, "scorm_package_path", base)
+				frappe.db.commit()  # nosemgrep
+				(Path(folder) / "index.html").write_text(f"<html><body>{version}</body></html>")
+				(Path(folder) / "asset.js").write_text("void 0")
+				url = lms_compat.get("scorm_play_url")(base + "/index.html", self.lesson)
+				for path in (url, url.removesuffix("index.html") + "asset.js"):
+					answer = call("GET", path, "cross-site", headers={"Accept": "*/*"})
+					self.assertEqual(answer["status"], 200)
+					headers = answer["headers"]
+					self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+					self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+					self.assertEqual(
+						headers["Content-Security-Policy"],
+						"sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox "
+						"allow-modals allow-downloads allow-pointer-lock allow-presentation",
+					)
+					if path == url:
+						self.assertEqual(headers["Cache-Control"], "private, no-store")
+						self.assertIn(version, answer["body"])
+						self.assertIn("resume-after-replacement", answer["body"])
+						self.assertIn("passed", answer["body"])
+		frappe.set_user("Administrator")
+
+	def test_scorm_privacy(self):
+		self._package()
+		self._player({"scorm_content": "saved-state"})
+		frappe.db.commit()  # nosemgrep
+		frappe.set_user("Administrator")
+		sub = privacy.ensure_subject(self.member)
+		rows = privacy.export_subject(sub)["data"]["LMS Course Progress"]
+		self.assertEqual(rows[0]["scorm_content"], "saved-state")
+		frappe.db.commit()  # nosemgrep
+
+		def erase_or_resume(erase):
+			if erase:
+				return privacy.erase_subject(sub)["status"]
+			try:
+				self._player({"scorm_content": "late-save"})
+			except frappe.PermissionError:
+				return "refused"
+			return "accepted"
+
+		self.assertEqual(self.race(True, False, operation=erase_or_resume), ("erased", "refused"))
+		self.assertFalse(frappe.db.exists("LMS Course Progress", {"lesson": self.lesson}))
+		frappe.db.delete("Sopho Subject", {"name": sub})
+		frappe.db.commit()  # nosemgrep
+
+	def test_scorm_access(self):
+		self._package()
+		details = {"scorm_content": "blocked"}
+		frappe.set_user(self.author)
+		self.assertEqual(overrides.save_progress(self.lesson, self.course, details), 0)
+		frappe.set_user("Administrator")
+		frappe.db.set_value("LMS Course", self.course, "enforce_lesson_completion", 1)
+		frappe.db.set_value("Course Chapter", self.chapter2, "is_scorm_package", 1)
+		frappe.db.commit()  # nosemgrep
+		frappe.set_user(self.member)
+		with self.assertRaises(frappe.PermissionError):
+			overrides.save_progress(self.lesson2, self.course, details)
+		self.assertFalse(frappe.db.exists("LMS Course Progress", {"course": self.course}))
+		frappe.set_user("Administrator")
+
+	def test_scorm_other_lesson(self):
+		from lms.lms.test_helpers import BaseTestUtils as lms
+
+		reference = lms._create_lesson_reference(self.chapter, self.lesson2)
+		frappe.db.set_value("Lesson Reference", reference.name, "idx", 2)
+		frappe.db.set_value("Course Lesson", self.lesson2, {"chapter": self.chapter, "course": self.course})
+		frappe.db.set_value("Course Chapter", self.chapter, "is_scorm_package", 1)
+		frappe.db.commit()  # nosemgrep
+		frappe.set_user(self.member)
+		with self.assertRaises(frappe.PermissionError):
+			overrides.save_progress(self.lesson2, self.course, {"scorm_content": "invalid"})
+		self.assertTrue(overrides.mark_lesson_progress(self.course, 1, 2))
+		frappe.set_user("Administrator")
+
+	def test_scorm_races(self):
+		self._package()
+		save = {"is_complete": False, "scorm_content": "resumed"}
+		passed = {"is_complete": True, "scorm_content": ""}
+		for existing in (False, True):
+			for first, second in ((save, passed), (passed, save)):
+				frappe.db.delete("LMS Course Progress", {"member": self.member})
+				enrollment = {"member": self.member, "course": self.course}
+				frappe.db.set_value("LMS Enrollment", enrollment, {"progress": 0, "current_lesson": self.lesson})
+				frappe.db.commit()  # nosemgrep
+				if existing:
+					self._player({"is_complete": False, "scorm_content": "old"})
+					frappe.db.commit()  # nosemgrep
+					frappe.set_user("Administrator")
+				self.race(first, second, operation=self._player)
+				rows = frappe.get_all(
+					"LMS Course Progress", filters={"member": self.member}, fields=["status", "scorm_content"]
+				)
+				self.assertEqual(rows, [{"status": "Complete", "scorm_content": "resumed"}])
+				self.assertEqual(
+					frappe.db.get_value("LMS Enrollment", enrollment, ["progress", "current_lesson"]),
+					(50, self.lesson2),
+				)
+
+	def test_scorm_resume_and_rollback(self):
+		from sopho_lms import lms_compat
+
+		self._package()
+		save = {"is_complete": False, "scorm_content": "ordinary"}
+		self._player(save)
+		frappe.db.commit()  # nosemgrep
+		passed = {"is_complete": True, "scorm_content": "ignored"}
+		with patch.object(frappe.db, "set_value", wraps=frappe.db.set_value) as write:
+			def fail_restore(doctype, name, field, *args, **kwargs):
+				if doctype == "LMS Course Progress" and field == "scorm_content":
+					raise RuntimeError("restore failed")
+				return write._mock_wraps(doctype, name, field, *args, **kwargs)
+
+			write.side_effect = fail_restore
+			with self.assertRaisesRegex(RuntimeError, "restore failed"):
+				self._player(passed)
+		frappe.db.rollback()
+		self.assertFalse(getattr(frappe.local, "_realtime_log", None))
+		initial = lms_compat.get("scorm_initial_values")
+		self.assertEqual(initial(self.member, self.lesson)["cmi.core.lesson_status"], "incomplete")
+		self._player(passed)
+		frappe.db.commit()  # nosemgrep
+		self.assertEqual(initial(self.member, self.lesson)["cmi.suspend_data"], "ordinary")
+		with patch.object(frappe, "publish_realtime") as publish:
+			self.assertEqual(self._player(passed), 50)
+			self.assertTrue(overrides.mark_lesson_progress(self.course, 1, 1))
+			self._player(dict(save, scorm_content=""))
+			self.assertEqual(initial(self.member, self.lesson)["cmi.suspend_data"], "ordinary")
+			self._player(dict(save, scorm_content="new"))
+			publish.assert_not_called()
+		frappe.db.commit()  # nosemgrep
+		self.assertEqual(initial(self.member, self.lesson)["cmi.suspend_data"], "new")
+		frappe.set_user("Administrator")
+
+	def test_scorm_transaction_boundary(self):
+		self._package()
+		frappe.set_user(self.member)
+		details = {"is_complete": False, "scorm_content": "😀Я" * 32000}
+		self._player(details)
+		with self.assertRaises(frappe.ValidationError):
+			self._player(details)
+		frappe.db.commit()  # nosemgrep
+		with self.assertRaises(frappe.ValidationError):
+			self._player(dict(details, scorm_content=details["scorm_content"] + "a"))
+		self.assertEqual(
+			frappe.db.get_value("LMS Course Progress", {"lesson": self.lesson}, "scorm_content"),
+			details["scorm_content"],
+		)
+		log = []
+		frappe.db.after_rollback.add(lambda: log.append(True))
+		with self.assertRaises(frappe.ValidationError):
+			self._player(details)
+		self.assertEqual(log, [])
+		frappe.db.rollback()
+		self.assertEqual(log, [True])
+		frappe.set_user("Administrator")
 
 	def test_two_required_exams_passed_together_complete_the_lesson(self):
 		first, second = self.race(
@@ -581,7 +814,7 @@ class TestConcurrentScoresOfOneLesson(Race):
 		doc = frappe.get_doc("Sopho Placement", self.placements[0])
 		doc.pass_percent = 40
 		doc.save(ignore_permissions=True)
-		frappe.db.after_commit.reset()  # the job is run below, on its own connection
+		_discard_after_commit()  # the job is run below, on its own connection
 		frappe.db.commit()  # nosemgrep
 
 		site = frappe.local.site
@@ -1420,7 +1653,7 @@ class TestReissueRaces(NoNetwork, IntegrationTestCase):
 			connector.record_result(self.a, self.member, sent(90, "2026-12-04T10:00:00Z"), source="Test")
 		frappe.db.delete("LMS Course Progress", {"member": self.member})
 		completion.add_mark(self.member, self.lesson)
-		frappe.db.after_commit.reset()
+		_discard_after_commit()
 		frappe.db.commit()  # nosemgrep
 		site = frappe.local.site
 		snapshot_taken, switched = threading.Event(), threading.Event()
@@ -1476,7 +1709,7 @@ class TestErasedFiles(NoNetwork, IntegrationTestCase):
 		frappe.db.commit()  # nosemgrep
 		privacy._delete_file(doc.name)
 		# Killed between the commit and the deletion.
-		frappe.db.after_commit.reset()
+		_discard_after_commit()
 		frappe.db.commit()  # nosemgrep
 		self.assertEqual(self.recorded(), 1)
 
@@ -1522,7 +1755,7 @@ class TestErasedFiles(NoNetwork, IntegrationTestCase):
 				if not self.recorded():
 					frappe.db.sql("delete from `tabFile` where `name` = %s", (f"r-{self.key}",))
 					erased_files.record(self.url)
-					frappe.db.after_commit.reset()
+					_discard_after_commit()
 					frappe.db.commit()  # nosemgrep
 				started = threading.Event()
 				thread, errors = self.upload(HOLD_SECONDS, True, started, field)
@@ -1590,7 +1823,7 @@ class TestErasedFiles(NoNetwork, IntegrationTestCase):
 			thread.start()
 			self.assertTrue(began.wait(TIMEOUT))
 			privacy._delete_file(doc.name)
-			frappe.db.after_commit.reset()
+			_discard_after_commit()
 			frappe.db.commit()  # nosemgrep
 			erased.set()
 			self.assertTrue(stands.wait(TIMEOUT))

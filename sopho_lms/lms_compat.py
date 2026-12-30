@@ -27,6 +27,10 @@ import frappe
 
 # name -> (module, attribute)
 USED = {
+	"scorm_initial_values": ("lms.lms.scorm_player", "_initial_values"),
+	"get_scorm_lesson": ("lms.lms.doctype.course_chapter.course_chapter", "get_scorm_lesson"),
+	"scorm_play_url": ("lms.lms.scorm_player", "get_play_url"),
+	"get_locked_lessons": ("lms.lms.permissions", "get_locked_lessons"),
 	"save_progress": ("lms.lms.doctype.course_lesson.course_lesson", "save_progress"),
 	"get_lesson_course": ("lms.lms.doctype.course_lesson.course_lesson", "get_lesson_course"),
 	"is_lesson_locked_for": ("lms.lms.doctype.course_lesson.course_lesson", "is_lesson_locked_for"),
@@ -194,6 +198,7 @@ FRAPPE_INTERNALS = (
 # rule of the profiles (profiles.py), and Frappe's Access Log the gradebook's CSV export is audited in
 # -> the fields read or written. check() reports a missing one (reviewed against LMS 16.6 / version-16).
 FIELDS_READ = {
+	"LMS Course Progress": ("lesson", "member", "status", "scorm_content"),
 	"LMS Enrollment": ("member", "course", "member_type", "progress"),
 	"LMS Batch Enrollment": ("member", "batch"),
 	"LMS Batch": ("title", "courses", "published"),

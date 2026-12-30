@@ -1,5 +1,24 @@
 # Development
 
+## SCORM packages
+
+The player stops saving after passing in the same tab. Reopen to resume and save again.
+Only the first referenced lesson in a SCORM chapter can save package state. Other lessons
+still use their own completion requirements. Replacing the ZIP on the same lesson retains
+the saved state. Passing ignores any accompanying content and preserves the previous save.
+The serialized suspend string including any wrapper may contain 64,000 Unicode code points.
+SCORM 1.2 specifies 4,096 characters and SCORM 2004 fourth edition 64,000. Larger 1.2 saves
+depend on this platform. The existing progress row participates in export and erasure.
+An older player reads the same status and content without migration. Rolling back restores
+its write rules including clearing content on first completion.
+
+Upstream reproduction on MariaDB REPEATABLE READ with a synthetic enrolled student and an
+empty lesson progress table: take a plain read in request B, save partial state in A,
+start completion in B before A commits, then commit A. B waits on enrollment but its plain
+exists query misses the row and its duplicate insert is swallowed. Reverse the requests
+to lose the save. Separately, please retain suspend data on pass and allow later saves on
+completed lessons without advancing enrollment again.
+
 - [Design](#design)
 - [How a lesson is completed](#how-a-lesson-is-completed)
 - [Pages and texts](#pages-and-texts)

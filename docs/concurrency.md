@@ -28,6 +28,16 @@ READ COMMITTED). "Shared" and "exclusive" are the locks of `lock in share mode` 
    (`results.TransactionLost`; at the connector interface the answer `transaction_lost`) and repeats the whole request.
 6. A new write path keeps these orders and gets a test on MariaDB (`tests/test_concurrency.py`).
 
+## SCORM requests
+
+Both endpoints discard the request snapshot only on a clean connection with transaction control
+and empty callback queues. The preliminary lookup only selects the path. Lock User, subject,
+lesson and chapter, then enrollment before the first consistent read. Only this member can
+create the missing progress row through these endpoints. LMS plain reads now see the previous
+writer. Lock progress before changing it and verify completion under lock. Frappe commits the
+request and publishes LMS events after commit. A failed verification raises through the request
+boundary so Frappe rolls back enrollment, progress and pending events together.
+
 ## Results and completion
 
 | Step | Recording a result (`results.apply_score`) | Lock |

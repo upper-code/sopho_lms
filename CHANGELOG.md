@@ -6,6 +6,8 @@ behaviour. The connector interface, the erase profiles and the capabilities of t
 
 ## [Unreleased]
 
+- SCORM completion retains suspend data. A package can update it after completion on reopening.
+
 - An erased person's files are recorded until they are deleted from the disk. A run that was killed or could not delete
   one is completed by a repeat of the erasure, by `apply_markers`, `sweep_orphan_files` or a new daily job; an upload that
   has taken the name since is never deleted, and one that shares the erased file's content keeps it. `erase_subject` and `apply_markers` answer `filesLeft`, `info()` has
