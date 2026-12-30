@@ -50,8 +50,12 @@ others. Existing policies apply alongside this policy. SCORM package responses u
 
 Frappe bootstrap and page script blocks still need unsafe-inline. This permits any inline script block,
 including one introduced through markup. Browsers without script-src-attr also allow inline handlers.
-The policy excludes unsafe-eval. Move scripts into static assets or verify hashes or per-response
-nonces for the remaining blocks before removing unsafe-inline.
+Move scripts into static assets or verify hashes or per-response nonces for the remaining blocks before
+removing unsafe-inline.
+
+/lms also allows unsafe-eval, /sopho does not. LMS's tab of a person's roles (`ProfileRoles.vue`) calls `eval`;
+without the permission it shows every role as off and saves no change. It lets a script that already runs on the page turn
+text into code. Remove it once no page of the supported LMS versions calls `eval`.
 
 ### Acceptance through the proxy
 

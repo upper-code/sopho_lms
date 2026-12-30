@@ -32,7 +32,8 @@ def protect(response=None, request=None):
 		# This app's own pages load nothing from other hosts.
 		sources = ["'self'", "'unsafe-inline'"]
 		if area == "lms":
-			sources += [*VIDEO_SCRIPTS, *runner_scripts()]
+			# LMS's tab of a person's roles (ProfileRoles.vue) reads and saves each role through eval.
+			sources += ["'unsafe-eval'", *VIDEO_SCRIPTS, *runner_scripts()]
 		# Multiple enforced policies intersect. Keep Frappe bootstrap scripts working.
 		headers.add(
 			"Content-Security-Policy",

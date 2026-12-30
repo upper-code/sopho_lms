@@ -15,8 +15,9 @@ from sopho_lms import cross_site, ip_limits
 from sopho_lms.tests.network import NoNetwork
 
 PROBE = f"{__name__}.probe"
-# Whole hosts over https, written out: a wildcard or a scheme alone here is a wider policy.
-VIDEO_SCRIPTS = ("https://www.youtube.com", "https://player.vimeo.com")
+# What /lms allows beyond /sopho. Whole hosts over https, written out: a wildcard or a scheme alone here is a wider
+# policy. eval is for LMS's tab of a person's roles.
+LMS_SCRIPTS = ("'unsafe-eval'", "https://www.youtube.com", "https://player.vimeo.com")
 # The test client's address, as Frappe reads it (the first X-Forwarded-For element).
 CLIENT_IP = "192.0.2.10"
 
@@ -117,7 +118,7 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 
 		client = Client(application)
 		runner = "https://runner.example"
-		lms = [*VIDEO_SCRIPTS, runner]
+		lms = [*LMS_SCRIPTS, runner]
 		with patch("sopho_lms.response_policy.runner_scripts", return_value=[runner]):
 			for path, scripts in (("/lms", lms), ("/lms/courses/a/learn/1-1", lms), ("/sopho/course", ())):
 				headers = client.get(path + "?type=text/html").headers
@@ -199,7 +200,7 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 			answer = call("GET", "/lms", "same-origin", headers={**NAVIGATION, "Accept": "text/html"})
 		self.assertEqual(answer["status"], 200)
 		self.assert_page_policy(
-			answer["headers"].getlist("Content-Security-Policy")[-1], [*VIDEO_SCRIPTS, "https://runner.example"]
+			answer["headers"].getlist("Content-Security-Policy")[-1], [*LMS_SCRIPTS, "https://runner.example"]
 		)
 
 	def test_a_method_is_called_only_from_the_sites_own_pages_or_without_the_header(self):
