@@ -72,8 +72,9 @@ An answer under `/files/` or `/private/files/` that passes through Frappe has on
   From a sandbox with an opaque origin that request goes without the session's cookie and a private file is refused, so
   audio and video keep the site's origin. `allow-same-origin` is safe only while nothing runs: never add
   `allow-scripts`.
-- HTML, XHTML, SVG and XML are made downloads (`Content-Disposition: attachment`) when the file is delivered (a 2xx
-  answer). The page that refuses a file, or says it is missing, is shown, without styles.
+- HTML, XHTML, SVG and XML are made downloads (`Content-Disposition: attachment`) when the file is delivered: a 2xx
+  answer, or a 304 for the copy the browser already has. The page that refuses a file, or says it is missing, is shown,
+  without styles.
 
 ### Acceptance through the proxy
 
@@ -87,14 +88,44 @@ the normal delivery routes, including direct static delivery and internal redire
 responses that pass through Frappe, and nginx drops the `Content-Security-Policy` of the application's answer on an
 internal redirect (`X-Accel-Redirect`). Configure the proxy to preserve or supply, on the final file response,
 nosniff and the policy of that response's type ([uploaded files](#uploaded-files)): the strict one stops audio and
-video from playing, and the media one belongs on nothing else. In nginx, a `map` of `$sent_http_content_type` chooses
-the policy for `add_header ... always` in the locations that send files, nosniff with `always` too: without it, the
-403 and 404 that nginx answers itself go out without these headers. A proxy that sends files also names their types:
-nginx's own `mime.types` has no `.wav`, and such a public file is downloaded instead of played. Verify:
+video from playing, and the media one belongs on nothing else. In nginx, a `map` chooses the policy for
+`add_header ... always` in the locations that send files, nosniff with `always` too: without it, the 403 and 404 that
+nginx answers itself go out without these headers.
+
+```nginx
+# in http
+map $sent_http_content_type $file_policy {
+    default             "sandbox; default-src 'none'; base-uri 'none'";
+    "~*^(audio|video)/" "sandbox allow-same-origin; default-src 'none'; media-src 'self'; base-uri 'none'";
+    ""                  $unchanged_policy;
+}
+map "$status:$sent_http_content_type:$uri" $unchanged_policy {
+    default "sandbox; default-src 'none'; base-uri 'none'";
+    "~*^304::.*/files/.*[.](mp4|m4v|mov|webm|ogv|mp3|m4a|aac|oga|ogg|opus|flac|wav|weba)$" "sandbox allow-same-origin; default-src 'none'; media-src 'self'; base-uri 'none'";
+}
+
+# in each location that sends files
+add_header Content-Security-Policy $file_policy always;
+add_header X-Content-Type-Options nosniff always;
+```
+
+- The second map is for nginx's own 304, which carries no `Content-Type`. Chromium takes the headers of a 304 for its
+  stored copy, so the strict policy there stops a stored video or audio from playing after a reload. The map decides
+  such an answer by the extension.
+- `$uri` is the path after `try_files` and internal redirects, such as `/<site>/public//files/a.mp4` or
+  `/<site>/private/files/a.mp4` on a bench, so the pattern looks for `/files/` anywhere in it. A location that sends
+  uploaded files from a path without `/files/` needs a pattern of its own.
+- A 304 must not carry a `Content-Disposition` that differs from the one of the file's answer, for the same reason.
+- A proxy that sends files also names their types. The `mime.types` that comes with nginx lacks `.wav`, `.ogv`, `.oga`,
+  `.opus`, `.weba`, `.flac` and `.aac` (a distribution's may add some): such public files are downloaded instead of
+  played.
+
+Verify:
 
 - HTML, XHTML, SVG and XML files download as attachments, and ordinary PNG images still display;
-- a private video and a private audio file opened by their own address play in Chromium and WebKit (Firefox offers
-  some formats, WAV among them, as a download whatever the policy);
+- a public and a private video, and a public and a private audio file, opened by their own address play in Chromium
+  and WebKit, on the first opening and after a reload (Firefox offers some formats, WAV among them, as a download
+  whatever the policy);
 - a missing and a forbidden file show the error page, with both headers, and download nothing.
 
 ## What a guest sees

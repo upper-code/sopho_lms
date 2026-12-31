@@ -358,7 +358,8 @@ address (framework 16.62), or all of them share the proxy's (16.68).
 **Fetch metadata.** Proxies pass `Sec-Fetch-Site`, `Sec-Fetch-Mode`, `Sec-Fetch-Dest` and `Sec-Fetch-User` on unchanged.
 A request without `Sec-Fetch-Site` counts as a machine client's and passes.
 
-**Uploaded files.** nginx serves `/files/` and `/protected/` with `Content-Security-Policy: sandbox` and
+**Uploaded files.** nginx serves `/files/` and `/protected/` with the `Content-Security-Policy` by the file's type
+([uploaded files](site-policy.md#uploaded-files); the [proxy's set-up](site-policy.md#acceptance-through-the-proxy)) and
 `X-Content-Type-Options: nosniff`, and HTML, SVG, JS and XML files stored from before as attachments. This matters most
 where sites share a parent domain: a script from one site's `/files/` could plant a session cookie for its neighbours.
 

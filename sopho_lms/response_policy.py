@@ -30,9 +30,11 @@ def protect(response=None, request=None):
 	if path.startswith(("/files/", "/private/files/")):
 		media = (response.mimetype or "").startswith(("audio/", "video/"))
 		headers.add("Content-Security-Policy", MEDIA_POLICY if media else FILE_POLICY)
-		# A refusal's or a missing file's page is shown, not saved: only the file itself (2xx) is made a download.
+		# A refusal's or a missing file's page is shown, not saved: only the file itself is made a download. A 304 is
+		# the file too: the browser takes its Content-Disposition for the stored copy, and the framework's says inline.
 		active = {"text/html", "application/xhtml+xml", "image/svg+xml", "application/xml", "text/xml"}
-		if 200 <= response.status_code < 300 and response.mimetype in active:
+		delivered = 200 <= response.status_code < 300 or response.status_code == 304
+		if delivered and response.mimetype in active:
 			if headers.get("Content-Disposition", "").lower().split(";")[0].strip() != "attachment":
 				name = quote(path.rsplit("/", 1)[-1], safe="")
 				headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{name}"

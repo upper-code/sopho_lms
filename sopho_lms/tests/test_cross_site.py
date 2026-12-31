@@ -141,8 +141,9 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 			self.assertEqual(headers.getlist("Content-Security-Policy")[1], FILE_POLICY)
 			self.assertNotIn("Content-Disposition", client.get(prefix + "sample", query_string={"type": "image/png"}).headers)
 
-	def file_answer(self, path, status=200, mimetype=None):
-		"""The headers protect puts on an answer of this status and type; no type: an answer without Content-Type."""
+	def file_answer(self, path, status=200, mimetype=None, disposition=None):
+		"""The headers protect puts on an answer of this status and type; no type: an answer without Content-Type.
+		disposition: the Content-Disposition the answer already has."""
 		from werkzeug.test import EnvironBuilder
 		from werkzeug.wrappers import Response
 
@@ -151,6 +152,8 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 		response = Response(b"sample", status=status, mimetype=mimetype)
 		if mimetype is None:
 			del response.headers["Content-Type"]
+		if disposition:
+			response.headers["Content-Disposition"] = disposition
 		protect(response, EnvironBuilder(path=path).get_request())
 		self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
 		return response.headers
@@ -158,11 +161,16 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 	def test_only_a_file_that_was_delivered_is_made_a_download(self):
 		for prefix in ("/files/", "/private/files/"):
 			for mimetype in ("text/html", "application/xhtml+xml", "image/svg+xml", "application/xml", "text/xml"):
-				for status in (200, 206, 299, 302, 403, 404, 416, 500):
-					with self.subTest(prefix=prefix, mimetype=mimetype, status=status):
-						headers = self.file_answer(prefix + "sample", status, mimetype)
-						self.assertEqual("Content-Disposition" in headers, 200 <= status < 300)
-						self.assertEqual(headers.getlist("Content-Security-Policy"), [FILE_POLICY])
+				for status in (200, 206, 299, 302, 304, 403, 404, 416, 500):
+					# The framework's answer for a file says inline, its 304 included.
+					for upstream in (None, "inline; filename=sample"):
+						with self.subTest(prefix=prefix, mimetype=mimetype, status=status, upstream=upstream):
+							headers = self.file_answer(prefix + "sample", status, mimetype, upstream)
+							if 200 <= status < 300 or status == 304:
+								self.assertTrue(headers["Content-Disposition"].startswith("attachment"))
+							else:
+								self.assertEqual(headers.get("Content-Disposition"), upstream)
+							self.assertEqual(headers.getlist("Content-Security-Policy"), [FILE_POLICY])
 
 	def test_audio_and_video_keep_their_origin_and_nothing_runs_a_script(self):
 		media = ("audio/wav", "audio/x-wav", "audio/mpeg", "audio/webm", "video/webm", "video/mp4", "video/ogg")
