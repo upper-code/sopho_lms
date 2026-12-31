@@ -8,6 +8,7 @@ LMS plays a package from /scorm-play/<token>/<course>/<package>/<file>. A proxy 
 back before LMS resolves the page. Nothing is granted by it: LMS checks the token as it checks one in the address."""
 
 import re
+from contextlib import suppress
 
 import frappe
 
@@ -28,5 +29,8 @@ def restore_address():
 		return
 	# Werkzeug makes these from the path when first asked, and keeps them: asked now, the framework's web log, which
 	# reads them after the answer, has the address as it came.
-	_ = request.full_path, request.base_url
+	_ = request.base_url
+	# A query of raw bytes that are no UTF-8 has no full_path: the web log fails on it with either address.
+	with suppress(UnicodeDecodeError):
+		_ = request.full_path
 	request.path = f"/scorm-play/{token}/{request.path.removeprefix(ASIDE_PREFIX)}"

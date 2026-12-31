@@ -186,32 +186,38 @@ class TestPlayTokenHeader(NoNetwork, IntegrationTestCase):
 
 	def test_the_monitor_and_the_web_log_have_no_token(self):
 		start = frappe.monitor.start
-		monitored, logged = [], []
+		monitored = []
 
 		def start_monitor(*args, **kwargs):
+			# A before_request hook: the monitor and the framework's web log on for the request.
 			frappe.local.conf.monitor = 1
+			frappe.local.conf.enable_frappe_logger = 1
 			start(*args, **kwargs)
 
-		def log_request(request, response):
-			# What the framework's web log takes from the request (enable_frappe_logger).
-			logged.append((request.full_path, request.base_url))
+		# The framework's own web log, as log_request writes it.
+		logger = frappe.logger("frappe.web", allow_site=frappe.local.site)
+		output = StringIO()
+		handler = logging.StreamHandler(output)
+		level = logger.level
+		logger.addHandler(handler)
+		logger.setLevel(logging.INFO)
+		self.addCleanup(logger.removeHandler, handler)
+		self.addCleanup(logger.setLevel, level)
 
 		with (
 			patch("frappe.monitor.start", start_monitor),
 			patch.object(frappe.monitor.Monitor, "store", lambda monitor: monitored.append(monitor.data.request.path)),
-			patch("frappe.app.log_request", log_request),
 		):
 			self.assertEqual(self.get(f"{self.aside}/res/app.js", self.token)["status"], 200)
 			self.assertEqual(self.get(f"{self.ordinary}/res/app.js")["status"], 200)
 
 		file = f"{self.course}/{self.chapter}/res/app.js"
 		self.assertEqual(monitored, [f"/scorm-play/-/{file}", f"/scorm-play/{self.token}/{file}"])
-		(aside_path, aside_url), (ordinary_path, ordinary_url) = logged
-		self.assertEqual(aside_path, f"/scorm-play/-/{file}?")
-		self.assertTrue(aside_url.endswith(quote(f"/scorm-play/-/{file}")), aside_url)
-		self.assertNotIn(self.token, aside_path + aside_url)
-		self.assertIn(self.token, ordinary_path)
-		self.assertIn(self.token, ordinary_url)
+		aside, ordinary = [line for line in output.getvalue().splitlines() if "res/app.js" in line]
+		self.assertIn(f"/scorm-play/-/{file}?", aside)
+		self.assertIn(quote(f"/scorm-play/-/{file}"), aside)
+		self.assertNotIn(self.token, aside)
+		self.assertIn(f"/scorm-play/{self.token}/{file}?", ordinary)
 
 
 class TestRestoreAddress(NoNetwork, unittest.TestCase):
@@ -263,6 +269,15 @@ class TestRestoreAddress(NoNetwork, unittest.TestCase):
 		):
 			with self.subTest(path=path):
 				self.assertEqual(self.path_after(path, self.TOKEN), path)
+
+	def test_a_query_that_is_no_utf8_stops_nothing(self):
+		environ = EnvironBuilder(path="/scorm-play/-/c/p/i.html").get_environ()
+		environ.update({"HTTP_X_SOPHO_PLAY_TOKEN": self.TOKEN, "QUERY_STRING": "\xff"})
+		request = frappe.app.Request(environ)
+		with patch.object(frappe.local, "request", request, create=True):
+			play_token.restore_address()
+		self.assertEqual(request.path, f"/scorm-play/{self.TOKEN}/c/p/i.html")
+		self.assertEqual(request.base_url, "http://localhost/scorm-play/-/c/p/i.html")
 
 	def test_the_prefix_is_lmss(self):
 		self.assertEqual(play_token.ASIDE_PREFIX, lms_compat.get("scorm_play_prefix") + "-/")
