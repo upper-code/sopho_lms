@@ -101,7 +101,7 @@ map $sent_http_content_type $file_policy {
 }
 map "$status:$sent_http_content_type:$uri" $unchanged_policy {
     default "sandbox; default-src 'none'; base-uri 'none'";
-    "~*^304::.*/files/.*[.](mp4|m4v|mov|webm|ogv|mp3|m4a|aac|oga|ogg|opus|flac|wav|weba)$" "sandbox allow-same-origin; default-src 'none'; media-src 'self'; base-uri 'none'";
+    "~*^304::.*/files/.*[.](mp4|m4v|mov|webm|mkv|ogv|mpeg|mpg|3gp|3gpp|ts|avi|wmv|asf|asx|flv|mng|mp3|m4a|mka|aac|oga|ogg|opus|flac|wav|weba|aif|aiff|mid|midi|kar|ra)$" "sandbox allow-same-origin; default-src 'none'; media-src 'self'; base-uri 'none'";
 }
 
 # in each location that sends files
@@ -111,7 +111,9 @@ add_header X-Content-Type-Options nosniff always;
 
 - The second map is for nginx's own 304, which carries no `Content-Type`. Chromium takes the headers of a 304 for its
   stored copy, so the strict policy there stops a stored video or audio from playing after a reload. The map decides
-  such an answer by the extension.
+  such an answer by the extension. Its list is what nginx's own `mime.types` calls audio or video and what browsers
+  play besides: an extension that gets the media policy and is missing there stops playing after a reload, so a type
+  added to the proxy's or the application's tables goes into the list too.
 - `$uri` is the path after `try_files` and internal redirects, such as `/<site>/public//files/a.mp4` or
   `/<site>/private/files/a.mp4` on a bench, so the pattern looks for `/files/` anywhere in it. A location that sends
   uploaded files from a path without `/files/` needs a pattern of its own.
@@ -126,6 +128,8 @@ Verify:
 - a public and a private video, and a public and a private audio file, opened by their own address play in Chromium
   and WebKit, on the first opening and after a reload (Firefox offers some formats, WAV among them, as a download
   whatever the policy);
+- asked again with `If-None-Match` and the `ETag` of its answer, a file answers 304: a video with the same policy, an
+  HTML file with `Content-Disposition: attachment` or none;
 - a missing and a forbidden file show the error page, with both headers, and download nothing.
 
 ## What a guest sees
