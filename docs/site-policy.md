@@ -140,8 +140,12 @@ package runs in a sandbox with no session, and the token in the address opens it
 front of the application may carry the token beside the address instead. It asks for
 `/scorm-play/-/<course>/<package>/<file>` and sends the header `X-Sopho-Play-Token: <token>`; before LMS resolves the
 page, the app puts the token back. The answers are those of the ordinary address, and LMS checks the token as before.
-The framework's monitor, recorder and web log then hold the address with the `-`; the recorder also keeps a request's
-headers, this one among them. What the proxy itself records is its own configuration.
+The framework's monitor, recorder and web log hold the address with the `-`; the recorder also keeps a request's
+headers, this one among them. Code that reads `request.path` after that sees the ordinary address, the token in it, as
+without the proxy: the sign-in link on the page that refuses a file names it, and so does the framework's Error Log of
+a request that fails. What the proxy itself records is its own configuration: in nginx `$request`, which the default
+`combined` log format writes, is the line as the browser sent it, and `$uri` after the rewrite below is the address
+with the `-`.
 
 - Only a path that starts with `/scorm-play/-/` takes the header, and only when it is 32 lower-case hex digits. Any
   other request is left as it is, and the ordinary address keeps working: a site without such a proxy is not affected.

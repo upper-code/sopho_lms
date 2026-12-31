@@ -199,12 +199,12 @@ class TestPlayTokenHeader(NoNetwork, IntegrationTestCase):
 		output = StringIO()
 		handler = logging.StreamHandler(output)
 		level = logger.level
-		logger.addHandler(handler)
 		logger.setLevel(logging.INFO)
-		self.addCleanup(logger.removeHandler, handler)
 		self.addCleanup(logger.setLevel, level)
 
 		with (
+			# The record stays here: the log's files would get the token of the ordinary address.
+			patch.object(logger, "handlers", [handler]),
 			patch("frappe.monitor.start", start_monitor),
 			patch.object(frappe.monitor.Monitor, "store", lambda monitor: monitored.append(monitor.data.request.path)),
 		):
@@ -215,9 +215,10 @@ class TestPlayTokenHeader(NoNetwork, IntegrationTestCase):
 		self.assertEqual(monitored, [f"/scorm-play/-/{file}", f"/scorm-play/{self.token}/{file}"])
 		aside, ordinary = [line for line in output.getvalue().splitlines() if "res/app.js" in line]
 		self.assertIn(f"/scorm-play/-/{file}?", aside)
-		self.assertIn(quote(f"/scorm-play/-/{file}"), aside)
+		self.assertIn(f"http://localhost{quote(f'/scorm-play/-/{file}')}", aside)
 		self.assertNotIn(self.token, aside)
 		self.assertIn(f"/scorm-play/{self.token}/{file}?", ordinary)
+		self.assertIn(f"http://localhost{quote(f'/scorm-play/{self.token}/{file}')}", ordinary)
 
 
 class TestRestoreAddress(NoNetwork, unittest.TestCase):
@@ -270,7 +271,7 @@ class TestRestoreAddress(NoNetwork, unittest.TestCase):
 			with self.subTest(path=path):
 				self.assertEqual(self.path_after(path, self.TOKEN), path)
 
-	def test_a_query_that_is_no_utf8_stops_nothing(self):
+	def test_a_query_that_is_no_utf8_still_has_the_address_put_back(self):
 		environ = EnvironBuilder(path="/scorm-play/-/c/p/i.html").get_environ()
 		environ.update({"HTTP_X_SOPHO_PLAY_TOKEN": self.TOKEN, "QUERY_STRING": "\xff"})
 		request = frappe.app.Request(environ)
