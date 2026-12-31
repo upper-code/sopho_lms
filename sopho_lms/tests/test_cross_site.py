@@ -5,6 +5,7 @@
 application: every entrance of a method call, the sign-in, writes to pages, the connector's
 paths and the answer's cookies."""
 
+import re
 import threading
 from unittest.mock import patch
 
@@ -188,8 +189,10 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 				self.assertTrue(answer["headers"]["Content-Type"].startswith("text/html"))
 				self.assertNotIn("Content-Disposition", answer["headers"])
 				self.assertIn(FILE_POLICY, answer["headers"].getlist("Content-Security-Policy"))
-				# The words are in the page itself: neither policy lets a script write them.
-				self.assertIn(text, answer["body"])
+				# The words are in what the page shows: neither policy lets a script write them.
+				# The text alone: no comment, no head or script, no tag with its attributes.
+				hidden = r"(?is)<!--.*?-->|<(head|title|script|style|template)\b.*?</\1>|<[^>]*>"
+				self.assertIn(text, " ".join(re.sub(hidden, " ", answer["body"]).split()))
 
 	def test_only_a_well_formed_code_runner_is_a_script_source(self):
 		from sopho_lms.response_policy import runner_scripts

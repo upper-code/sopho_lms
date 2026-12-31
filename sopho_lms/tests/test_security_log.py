@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Egor Surov
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import json
 import logging
 import secrets
 import unittest
@@ -87,9 +88,10 @@ class TestSecurityLog(NoNetwork, unittest.TestCase):
 	def assert_masked(self, output: str, token: str, name: str) -> str:
 		"""The denial's one entry, masked."""
 		self.assertNotIn(token, output)
-		[entry] = [line for line in output.splitlines() if name in line]
-		self.assertIn(f"scorm-play/[redacted]/{name}", entry)
-		return entry
+		entries = [line for line in output.splitlines() if name in line]
+		self.assertEqual(len(entries), 1)
+		self.assertIn(f"scorm-play/[redacted]/{name}", entries[0])
+		return entries[0]
 
 	def test_the_frameworks_own_log_files_and_stream_are_masked(self):
 		# The older framework of the two supported has no JSON logging.
@@ -109,9 +111,12 @@ class TestSecurityLog(NoNetwork, unittest.TestCase):
 						self.assertEqual(len(files), 2)
 					token, name = self.deny(logger)
 					for path in files:
-						with open(path) as log:
+						with self.subTest(path=path), open(path) as log:
 							entry = self.assert_masked(log.read(), token, name)
-						self.assertEqual(entry.startswith("{"), json_logging)
+							if json_logging:
+								self.assertIn(name, json.loads(entry)["message"])
+							else:
+								self.assertFalse(entry.lstrip().startswith("{"))
 		logger = self.new_logger()
 		with patch.dict(frappe.loggers, clear=True):
 			security_log.install_filter()
