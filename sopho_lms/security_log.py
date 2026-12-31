@@ -1,7 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Egor Surov
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import logging
 import re
+from contextlib import suppress
 
 import frappe
 
@@ -15,5 +17,9 @@ def _mask_play_token(record):
 
 
 def install_filter():
-	# Frappe caches loggers per site. addFilter ignores a function already installed.
-	frappe.logger("lms.security").addFilter(_mask_play_token)
+	# The filter goes on the logger that frappe.logger("lms.security") will use for this site, found by the name the
+	# framework gives it (frappe.utils.logger.get_logger). Asking the framework for it would open the log files, and
+	# one that cannot be opened would fail every request. addFilter ignores a function already installed.
+	with suppress(Exception):
+		site = getattr(frappe.local, "site", None)
+		logging.getLogger(f"lms.security-{site or 'all'}").addFilter(_mask_play_token)

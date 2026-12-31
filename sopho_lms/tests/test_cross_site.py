@@ -18,6 +18,10 @@ PROBE = f"{__name__}.probe"
 # What /lms allows beyond /sopho. Whole hosts over https, written out: a wildcard or a scheme alone here is a wider
 # policy. eval is for LMS's tab of a person's roles.
 LMS_SCRIPTS = ("'unsafe-eval'", "https://www.youtube.com", "https://player.vimeo.com")
+# The policy of an uploaded file, and of audio and video. Written out: any other directive or sandbox flag is a
+# wider policy, allow-scripts beside allow-same-origin above all.
+FILE_POLICY = "sandbox; default-src 'none'; base-uri 'none'"
+MEDIA_POLICY = "sandbox allow-same-origin; default-src 'none'; media-src 'self'; base-uri 'none'"
 # The test client's address, as Frappe reads it (the first X-Forwarded-For element).
 CLIENT_IP = "192.0.2.10"
 
@@ -133,8 +137,54 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 			self.assertEqual(response.mimetype, "image/svg+xml")
 			headers = response.headers
 			self.assertTrue(headers["Content-Disposition"].startswith("attachment"))
-			self.assertIn("sandbox", headers.getlist("Content-Security-Policy")[1])
+			self.assertEqual(headers.getlist("Content-Security-Policy")[1], FILE_POLICY)
 			self.assertNotIn("Content-Disposition", client.get(prefix + "sample", query_string={"type": "image/png"}).headers)
+
+	def file_answer(self, path, status=200, mimetype=None):
+		"""The headers protect puts on an answer of this status and type; no type: an answer without Content-Type."""
+		from werkzeug.test import EnvironBuilder
+		from werkzeug.wrappers import Response
+
+		from sopho_lms.response_policy import protect
+
+		response = Response(b"sample", status=status, mimetype=mimetype)
+		if mimetype is None:
+			del response.headers["Content-Type"]
+		protect(response, EnvironBuilder(path=path).get_request())
+		self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+		return response.headers
+
+	def test_only_a_file_that_was_delivered_is_made_a_download(self):
+		for prefix in ("/files/", "/private/files/"):
+			for mimetype in ("text/html", "application/xhtml+xml", "image/svg+xml", "application/xml", "text/xml"):
+				for status in (200, 206, 299, 302, 403, 404, 416, 500):
+					with self.subTest(prefix=prefix, mimetype=mimetype, status=status):
+						headers = self.file_answer(prefix + "sample", status, mimetype)
+						self.assertEqual("Content-Disposition" in headers, 200 <= status < 300)
+						self.assertEqual(headers.getlist("Content-Security-Policy"), [FILE_POLICY])
+
+	def test_audio_and_video_keep_their_origin_and_nothing_runs_a_script(self):
+		media = ("audio/wav", "audio/x-wav", "audio/mpeg", "audio/webm", "video/webm", "video/mp4", "video/ogg")
+		other = ("text/html", "image/svg+xml", "image/png", "application/pdf", "application/ogg", "text/plain", None)
+		for prefix in ("/files/", "/private/files/"):
+			for status in (200, 206, 304, 403, 404, 416):
+				for mimetype in (*media, *other):
+					with self.subTest(prefix=prefix, mimetype=mimetype, status=status):
+						headers = self.file_answer(prefix + "sample", status, mimetype)
+						policies = headers.getlist("Content-Security-Policy")
+						self.assertEqual(policies, [MEDIA_POLICY if mimetype in media else FILE_POLICY])
+						# A page of the site's own origin that ran a script could call the site as the visitor.
+						self.assertNotIn("allow-scripts", " ".join(policies))
+
+	def test_a_refused_and_a_missing_file_answer_with_a_page_that_is_shown(self):
+		name = frappe.generate_hash()
+		for path, status in ((f"/private/files/{name}.html", 403), (f"/files/{name}.html", 404)):
+			with self.subTest(path=path):
+				answer = call("GET", path, "same-origin", headers={**NAVIGATION, "Accept": "text/html"})
+				self.assertEqual(answer["status"], status)
+				self.assertTrue(answer["headers"]["Content-Type"].startswith("text/html"))
+				self.assertNotIn("Content-Disposition", answer["headers"])
+				self.assertIn(FILE_POLICY, answer["headers"].getlist("Content-Security-Policy"))
 
 	def test_only_a_well_formed_code_runner_is_a_script_source(self):
 		from sopho_lms.response_policy import runner_scripts

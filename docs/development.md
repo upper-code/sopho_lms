@@ -12,6 +12,9 @@
 Before each request, `security_log.install_filter` adds a filter to the site's `lms.security`
 logger. LMS passes the denied path as a warning argument in `lms/page_renderers.py`.
 The logger masks the play token before either the bench or the site handler formats the record.
+The filter takes that logger from `logging` by the name the framework gives it (`lms.security-<site>`), not from
+`frappe.logger`, which would open the log files before anything is written: a file that cannot be opened would fail
+every request. `tests/test_security_log.py` fails when the framework names or makes the logger otherwise.
 
 The player stops saving after passing in the same tab. Reopen to resume and save again.
 Only the first referenced lesson in a SCORM chapter can save package state. Other lessons

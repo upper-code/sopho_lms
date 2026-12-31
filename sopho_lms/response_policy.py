@@ -13,6 +13,12 @@ import frappe
 VIDEO_SCRIPTS = ("https://www.youtube.com", "https://player.vimeo.com")
 # What may stand in the policy: a name and a port, no wildcard and nothing that ends the directive.
 _ORIGIN = re.compile(r"[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.?(:[0-9]{1,5})?")
+# An uploaded file opened by its own address runs nothing and loads nothing.
+FILE_POLICY = "sandbox; default-src 'none'; base-uri 'none'"
+# Audio and video: the browser plays the file in a page of its own, whose player asks for the file again. A sandbox
+# with an opaque origin sends that request without the session's cookie, so this one keeps the site's origin. That is
+# safe only while nothing runs: never add allow-scripts here.
+MEDIA_POLICY = "sandbox allow-same-origin; default-src 'none'; media-src 'self'; base-uri 'none'"
 
 
 def protect(response=None, request=None):
@@ -22,8 +28,11 @@ def protect(response=None, request=None):
 	headers["X-Content-Type-Options"] = "nosniff"
 	path = request.path
 	if path.startswith(("/files/", "/private/files/")):
-		headers.add("Content-Security-Policy", "sandbox; default-src 'none'; base-uri 'none'")
-		if response.mimetype in {"text/html", "application/xhtml+xml", "image/svg+xml", "application/xml", "text/xml"}:
+		media = (response.mimetype or "").startswith(("audio/", "video/"))
+		headers.add("Content-Security-Policy", MEDIA_POLICY if media else FILE_POLICY)
+		# A refusal's or a missing file's page is shown, not saved: only the file itself (2xx) is made a download.
+		active = {"text/html", "application/xhtml+xml", "image/svg+xml", "application/xml", "text/xml"}
+		if 200 <= response.status_code < 300 and response.mimetype in active:
 			if headers.get("Content-Disposition", "").lower().split(";")[0].strip() != "attachment":
 				name = quote(path.rsplit("/", 1)[-1], safe="")
 				headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{name}"

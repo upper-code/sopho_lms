@@ -12,8 +12,10 @@ behaviour. The connector interface, the erase profiles and the capabilities of t
   ([site-policy.md](docs/site-policy.md#browser-response-policy)).
   /lms allows `eval`, which LMS's tab of a person's roles calls; /sopho does not.
   Frappe bootstrap and page scripts still require inline execution.
-  Frappe file responses enforce sandboxing and active documents download as attachments.
-  Static files served directly by a proxy require equivalent headers there.
+  Frappe file responses are sandboxed: no script runs in a file opened by its own address, and audio and video still
+  play there. HTML, XHTML, SVG and XML files download as attachments; the page that refuses a file or says it is
+  missing is shown. Files a proxy delivers itself need the same headers there, the policy by the file's type
+  ([site-policy.md](docs/site-policy.md#uploaded-files)).
 
 - The LMS security log masks SCORM play tokens on access denial.
 

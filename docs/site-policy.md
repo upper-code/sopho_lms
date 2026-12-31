@@ -57,6 +57,24 @@ removing unsafe-inline.
 without the permission it shows every role as off and saves no change. It lets a script that already runs on the page turn
 text into code. Remove it once no page of the supported LMS versions calls `eval`.
 
+### Uploaded files
+
+An answer under `/files/` or `/private/files/` that passes through Frappe has one of two policies, chosen by its
+`Content-Type`:
+
+| Type | `Content-Security-Policy` |
+|---|---|
+| `audio/*`, `video/*` | `sandbox allow-same-origin; default-src 'none'; media-src 'self'; base-uri 'none'` |
+| every other | `sandbox; default-src 'none'; base-uri 'none'` |
+
+- Under either, no script runs in a file opened by its own address.
+- A browser shows audio or video opened by its own address in a page of its own, whose player asks for the file again.
+  From a sandbox with an opaque origin that request goes without the session's cookie and a private file is refused, so
+  audio and video keep the site's origin. `allow-same-origin` is safe only while nothing runs: never add
+  `allow-scripts`.
+- HTML, XHTML, SVG and XML are made downloads (`Content-Disposition: attachment`) when the file is delivered (a 2xx
+  answer). The page that refuses a file, or says it is missing, is shown, without styles.
+
 ### Acceptance through the proxy
 
 Check the final HTTPS response for /sopho/source and a signed-in /lms page. Require 200, text/html,
@@ -65,10 +83,17 @@ frame-ancestors. Verify navigation and page actions with the deployed templates,
 video, and check that the proxy preserves every enforced CSP header.
 
 For both /files/ and /private/files/, check a public sample and an authorized private sample through
-the normal delivery routes, including direct static delivery and internal redirects. Configure the
-proxy to preserve or supply nosniff and Content-Security-Policy: sandbox; default-src 'none'; base-uri 'none'
-on the final file response. Verify HTML, XHTML, SVG and XML download as attachments and ordinary PNG
-images still display. The hook covers only responses that pass through Frappe.
+the normal delivery routes, including direct static delivery and internal redirects. The hook covers only
+responses that pass through Frappe, and nginx drops the `Content-Security-Policy` of the application's answer on an
+internal redirect (`X-Accel-Redirect`). Configure the proxy to preserve or supply, on the final file response,
+nosniff and the policy of that response's type ([uploaded files](#uploaded-files)): the strict one stops audio and
+video from playing, and the media one belongs on nothing else. In nginx, a `map` of `$sent_http_content_type` chooses
+the policy for an `add_header` in the locations that send files. Verify:
+
+- HTML, XHTML, SVG and XML files download as attachments, and ordinary PNG images still display;
+- a private video and a private audio file opened by their own address play in Chromium and WebKit (Firefox offers
+  some formats, WAV among them, as a download whatever the policy);
+- a missing and a forbidden file show the error page and download nothing.
 
 ## What a guest sees
 
