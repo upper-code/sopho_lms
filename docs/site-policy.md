@@ -88,12 +88,14 @@ responses that pass through Frappe, and nginx drops the `Content-Security-Policy
 internal redirect (`X-Accel-Redirect`). Configure the proxy to preserve or supply, on the final file response,
 nosniff and the policy of that response's type ([uploaded files](#uploaded-files)): the strict one stops audio and
 video from playing, and the media one belongs on nothing else. In nginx, a `map` of `$sent_http_content_type` chooses
-the policy for an `add_header` in the locations that send files. Verify:
+the policy for `add_header ... always` in the locations that send files, nosniff with `always` too: without it, the
+403 and 404 that nginx answers itself go out without these headers. A proxy that sends files also names their types:
+nginx's own `mime.types` has no `.wav`, and such a public file is downloaded instead of played. Verify:
 
 - HTML, XHTML, SVG and XML files download as attachments, and ordinary PNG images still display;
 - a private video and a private audio file opened by their own address play in Chromium and WebKit (Firefox offers
   some formats, WAV among them, as a download whatever the policy);
-- a missing and a forbidden file show the error page and download nothing.
+- a missing and a forbidden file show the error page, with both headers, and download nothing.
 
 ## What a guest sees
 

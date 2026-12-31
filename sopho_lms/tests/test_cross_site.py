@@ -178,13 +178,18 @@ class TestCrossSite(NoNetwork, IntegrationTestCase):
 
 	def test_a_refused_and_a_missing_file_answer_with_a_page_that_is_shown(self):
 		name = frappe.generate_hash()
-		for path, status in ((f"/private/files/{name}.html", 403), (f"/files/{name}.html", 404)):
+		for path, status, text in (
+			(f"/private/files/{name}.html", 403, "permission to access this file"),
+			(f"/files/{name}.html", 404, "Page not found"),
+		):
 			with self.subTest(path=path):
 				answer = call("GET", path, "same-origin", headers={**NAVIGATION, "Accept": "text/html"})
 				self.assertEqual(answer["status"], status)
 				self.assertTrue(answer["headers"]["Content-Type"].startswith("text/html"))
 				self.assertNotIn("Content-Disposition", answer["headers"])
 				self.assertIn(FILE_POLICY, answer["headers"].getlist("Content-Security-Policy"))
+				# The words are in the page itself: neither policy lets a script write them.
+				self.assertIn(text, answer["body"])
 
 	def test_only_a_well_formed_code_runner_is_a_script_source(self):
 		from sopho_lms.response_policy import runner_scripts

@@ -75,17 +75,21 @@ class TestSecurityLog(NoNetwork, unittest.TestCase):
 						],
 					)
 
-	def deny(self, logger) -> str:
-		"""Logs a denial as LMS does; the token."""
-		token = secrets.token_urlsafe()
-		logger.error("SCORM resource access denied: user=%s path=%s", "Guest", f"scorm-play/{token}/index.html")
+	def deny(self, logger) -> tuple[str, str]:
+		"""Logs a denial as LMS does: the token and the file asked for, both new, so that no earlier entry of a log
+		file passes for this one."""
+		token, name = secrets.token_urlsafe(), f"{secrets.token_hex(8)}.html"
+		logger.error("SCORM resource access denied: user=%s path=%s", "Guest", f"scorm-play/{token}/{name}")
 		for handler in logger.handlers:
 			handler.flush()
-		return token
+		return token, name
 
-	def assert_masked(self, output: str, token: str):
+	def assert_masked(self, output: str, token: str, name: str) -> str:
+		"""The denial's one entry, masked."""
 		self.assertNotIn(token, output)
-		self.assertIn("scorm-play/[redacted]/index.html", output)
+		[entry] = [line for line in output.splitlines() if name in line]
+		self.assertIn(f"scorm-play/[redacted]/{name}", entry)
+		return entry
 
 	def test_the_frameworks_own_log_files_and_stream_are_masked(self):
 		# The older framework of the two supported has no JSON logging.
@@ -103,12 +107,11 @@ class TestSecurityLog(NoNetwork, unittest.TestCase):
 					if not frappe.utils.logger.stream_logging:
 						# The bench's log and the site's.
 						self.assertEqual(len(files), 2)
-					token = self.deny(logger)
-					for name in files:
-						with open(name) as log:
-							entries = [line for line in log.read().splitlines()[-5:] if "scorm-play/" in line]
-						self.assert_masked(entries[-1], token)
-						self.assertEqual(entries[-1].startswith("{"), json_logging)
+					token, name = self.deny(logger)
+					for path in files:
+						with open(path) as log:
+							entry = self.assert_masked(log.read(), token, name)
+						self.assertEqual(entry.startswith("{"), json_logging)
 		logger = self.new_logger()
 		with patch.dict(frappe.loggers, clear=True):
 			security_log.install_filter()
@@ -116,8 +119,8 @@ class TestSecurityLog(NoNetwork, unittest.TestCase):
 			output = StringIO()
 			[handler] = logger.handlers
 			handler.setStream(output)
-			token = self.deny(logger)
-			self.assert_masked(output.getvalue(), token)
+			token, name = self.deny(logger)
+			self.assert_masked(output.getvalue(), token, name)
 
 	def test_a_request_passes_when_the_security_log_cannot_be_opened(self):
 		# The framework's own logs open: without them no request gets as far as this app.
