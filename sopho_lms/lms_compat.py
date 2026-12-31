@@ -30,6 +30,8 @@ USED = {
 	"scorm_initial_values": ("lms.lms.scorm_player", "_initial_values"),
 	"get_scorm_lesson": ("lms.lms.doctype.course_chapter.course_chapter", "get_scorm_lesson"),
 	"scorm_play_url": ("lms.lms.scorm_player", "get_play_url"),
+	# The path LMS plays a package from, the token its first part (play_token.py).
+	"scorm_play_prefix": ("lms.lms.scorm_player", "PLAY_PREFIX"),
 	"get_locked_lessons": ("lms.lms.permissions", "get_locked_lessons"),
 	"save_progress": ("lms.lms.doctype.course_lesson.course_lesson", "save_progress"),
 	"get_lesson_course": ("lms.lms.doctype.course_lesson.course_lesson", "get_lesson_course"),

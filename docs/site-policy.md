@@ -7,6 +7,7 @@ overrides of single methods and settings, and two functions replaced in memory. 
 "owner" are defined in the [README](../README.md#documents).
 
 - [Browser response policy](#browser-response-policy)
+- [SCORM play token in a header](#scorm-play-token-in-a-header)
 - [What a guest sees](#what-a-guest-sees)
 - [Who sees whose profile](#who-sees-whose-profile)
 - [Methods of the framework](#methods-of-the-framework)
@@ -131,6 +132,43 @@ Verify:
 - asked again with `If-None-Match` and the `ETag` of its answer, a file answers 304: a video with the same policy, an
   HTML file with `Content-Disposition: attachment` or none;
 - a missing and a forbidden file show the error page, with both headers, and download nothing.
+
+## SCORM play token in a header
+
+Code: `sopho_lms/play_token.py`. LMS plays a SCORM package from `/scorm-play/<token>/<course>/<package>/<file>`: the
+package runs in a sandbox with no session, and the token in the address opens its files to one learner. A proxy in
+front of the application may carry the token beside the address instead. It asks for
+`/scorm-play/-/<course>/<package>/<file>` and sends the header `X-Sopho-Play-Token: <token>`; before LMS resolves the
+page, the app puts the token back. The answers are those of the ordinary address, and LMS checks the token as before.
+The framework's monitor, recorder and web log then hold the address with the `-`; the recorder also keeps a request's
+headers, this one among them. What the proxy itself records is its own configuration.
+
+- Only a path that starts with `/scorm-play/-/` takes the header, and only when it is 32 lower-case hex digits. Any
+  other request is left as it is, and the ordinary address keeps working: a site without such a proxy is not affected.
+- The proxy sets or clears the header itself on every request it passes to the application, so that a browser's own
+  header never goes through.
+- The application needs a version of this app with this feature before the proxy is changed: an earlier one refuses
+  the `-` address.
+
+With nginx, ahead of the server's other regular-expression locations (the first that matches wins, and a package has
+`.js` and image files of its own):
+
+```nginx
+location ~ "^/scorm-play/(?<play_token>[0-9a-f]{32})/(?<play_rest>.*)$" {
+    rewrite ^ /scorm-play/-/$play_rest break;
+    proxy_set_header X-Sopho-Play-Token $play_token;
+    # Beside it, every proxy_set_header the application's other location has: nginx inherits none of a
+    # server's ones into a location that sets one.
+    proxy_set_header Host $host;
+    proxy_pass http://application;
+}
+
+# in every other location that passes requests to the application
+proxy_set_header X-Sopho-Play-Token "";
+```
+
+`proxy_pass` names no path, so nginx sends the address the rewrite made. Check through the proxy that a package plays,
+files with spaces and non-ASCII letters in their names included.
 
 ## What a guest sees
 

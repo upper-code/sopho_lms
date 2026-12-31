@@ -113,7 +113,7 @@ old one.
 ## Tests
 
 On a **disposable** site: some tests commit their fixtures and delete them afterwards (`test_concurrency`,
-`test_public`, a test of `test_cross_site`).
+`test_public`, `test_play_token`, a test of `test_cross_site`).
 
 ```sh
 bench --site <site> set-config allow_tests true

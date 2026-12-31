@@ -128,9 +128,13 @@ doc_events = {
 #
 # On a site whose public scheme is https (Pilot's `route` in site_config.json), addresses built without a
 # request's host are https ones: in a request, a job and a sign-in (site_address.py).
+#
+# A SCORM play token a proxy sends in a header goes back into the address (play_token.py): after the framework's
+# own hooks, whose monitor and recorder have the address as it came, and before the hooks here that read the path.
 before_request = [
 	"sopho_lms.egress.before_request",
 	"sopho_lms.security_log.install_filter",
+	"sopho_lms.play_token.restore_address",
 	"sopho_lms.site_address.use_https",
 	"sopho_lms.owner_policy.refuse_sid_in_query",
 	"sopho_lms.cross_site.refuse_cross_site_requests",

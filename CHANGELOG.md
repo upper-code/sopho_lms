@@ -55,6 +55,11 @@ behaviour. The connector interface, the erase profiles and the capabilities of t
   ([site-policy.md](docs/site-policy.md#documents-by-filters)).
 - A failed part of `info()` is logged by the error's class, code and place in the code, without the traceback.
 
+### Added
+
+- A proxy may send a SCORM play token in the header `X-Sopho-Play-Token`, with `-` in its place in the address
+  ([site-policy.md](docs/site-policy.md#scorm-play-token-in-a-header)).
+
 ## [0.1.0] - 2026-12-27
 
 The first public version, for Frappe Framework 16 and Frappe LMS 16. Connector interface 3, erase profile 1,
